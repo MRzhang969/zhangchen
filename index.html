@@ -4917,7 +4917,7 @@ function applyBillRows(rows, name) {
     fieldState.bill = {
       amt: fillSel("#selAmt", h, ["金额", "费用", "运费", "应付"], ["应付金额", "运费金额", "实付金额", "金额"]),
       pay: fillSel("#selPay", h, ["付款方式", "支付方式", "结算方式", "付款"], ["付款方式", "支付方式"]),
-      name: fillSel("#selName", h, ["姓名", "寄件人", "发件人"], ["寄件人", "寄件人姓名"]),
+      name: fillSel("#selName", h, ["姓名", "寄件人", "发件人"], ["经手人", "寄件人姓名"]),
       way: fillSel("#selBillWay", h, ["运单号", "运单编号", "快递单号", "运单"], ["运单号码", "运单号"])
     };
     checkBillHeader(h);
