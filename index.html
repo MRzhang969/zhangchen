@@ -1389,7 +1389,7 @@
 }
 .ts-doc:hover{color:var(--min-black);border-color:var(--min-black);}
 .ts-note{font-size:11px;letter-spacing:1px;color:var(--min-light);}
-#pane-archive[hidden],#tool-express[hidden],#doc-archive[hidden],#doc-express[hidden]{display:none!important;}
+#pane-archive[hidden],#tool-express[hidden],#tool-attendance[hidden],#doc-archive[hidden],#doc-express[hidden],#doc-attendance[hidden]{display:none!important;}
 @media (max-width:640px){
     .tool-switch{margin-bottom:10px;}
     .tool-tab{padding:8px 14px;font-size:12px;letter-spacing:1px;}
@@ -1988,6 +1988,57 @@ function mtCloudPush(key){
   }, 500);
 }
 </script>
+<script>
+/* ===== 登录时效守卫 + 本地数据清理（v1.105） =====
+   1. 登录成功后记录失效时刻：登录日往后第 7 天的 00:00
+   2. 只在「页面初始化」和「功能动作」两处校验，浏览 / 录入过程不打扰
+   3. 失效或未登录时静默下线，不弹任何到期提示，表现同原生会话失效 */
+var MT_LOGIN_EXPIRE_KEY = "mt_login_expire_at";
+var MT_LOGIN_DAYS = 7;                  /* 登录后第 7 天凌晨 0 点失效 */
+var MT_ASK_LOGIN_KEY  = "mt_ask_login"; /* 下线后是否需要唤起登录面板 */
+var MT_DRAFT_KEY      = "mt_draft_keep";/* 输入框草稿，只跨一次刷新 */
+
+/* 登录时刻 → 第 7 天 00:00 时间戳 */
+function mtExpireStamp(base){
+  var d = new Date(base || Date.now());
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() + MT_LOGIN_DAYS);
+  return d.getTime();
+}
+function mtSetLoginExpire(base){
+  try{ localStorage.setItem(MT_LOGIN_EXPIRE_KEY, String(mtExpireStamp(base))); }catch(e){}
+}
+/* 是否已失效：没有记录的旧会话从现在起算，不误伤已在用的登录 */
+function mtLoginExpired(){
+  var v = 0;
+  try{ v = Number(localStorage.getItem(MT_LOGIN_EXPIRE_KEY) || 0) || 0; }catch(e){ v = 0; }
+  if (!v){ mtSetLoginExpire(); return false; }
+  return Date.now() >= v;
+}
+/* 抹掉本机所有业务缓存与会话键 */
+function mtLocalSweep(){
+  try{
+    MT_SYNC_KEYS.forEach(function(k){ try{ localStorage.removeItem(k); }catch(e){} });
+    ["inspect_last_export_time", MT_HYDRATED_KEY, MT_LOGIN_EXPIRE_KEY, "mt_remember_v1"].forEach(function(k){
+      try{ localStorage.removeItem(k); }catch(e){}
+    });
+    Object.keys(localStorage).forEach(function(k){
+      if (k.indexOf("sb-") === 0){ try{ localStorage.removeItem(k); }catch(e){} }
+    });
+  }catch(e){}
+}
+
+/* 功能动作前统一校验：未登录 / 已失效 → 静默下线（必要时唤起登录面板） */
+function mtAuthGuard(){
+  if (mtUid && !mtLoginExpired()) return true;
+  if (mtUid && mtLoginExpired() && typeof window.mtFullSignOut === "function"){
+    window.mtFullSignOut({ askLogin: true });
+  } else if (typeof window.mtOpenLogin === "function"){
+    window.mtOpenLogin();
+  }
+  return false;
+}
+</script>
 </head>
 <body>
 
@@ -2053,6 +2104,7 @@ function mtCloudPush(key){
   <div class="ts-left">
     <button  class="tool-tab active" data-tool-tab="archive" onclick="switchTool('archive')">巡查台账</button>
     <button  class="tool-tab" data-tool-tab="express" onclick="switchTool('express')">快递月结</button>
+    <button  class="tool-tab" data-tool-tab="attendance" onclick="switchTool('attendance')">考勤结算</button>
   </div>
   <a class="ts-doc" id="toolDocLink" href="#/docs?doc=archive">查看该工具使用说明</a>
 </div>
@@ -2065,7 +2117,7 @@ function mtCloudPush(key){
             <div class="logo-mark"></div>
             <h2>每日巡查问题月度汇总台账</h2>
         </div>
-        <span class="tip">MINIMALISM</span>
+        <span class="tip">LEDGER</span>
     </div>
     <div class="sub-header-line">
         <div class="yellow-mark"></div>
@@ -2249,7 +2301,7 @@ function mtCloudPush(key){
       <div class="logo-mark"></div>
       <h2>顺丰月结账单 | 姓名部门匹配</h2>
     </div>
-    <span class="tip">MINIMALISM</span>
+    <span class="tip">SETTLEMENT</span>
   </div>
   <div class="sub-header-line">
     <div class="yellow-mark"></div>
@@ -2532,6 +2584,25 @@ function mtCloudPush(key){
   </div>
 </div>
 </div>
+<div id="tool-attendance" hidden>
+
+<div class="container">
+    <div class="color-bar"></div>
+    <div class="header">
+        <div class="header-left">
+            <div class="logo-mark"></div>
+            <h2>考勤结算</h2>
+        </div>
+        <span class="tip">ATTENDANCE</span>
+    </div>
+    <div class="sub-header-line">
+        <div class="yellow-mark"></div>
+        <span>打卡 · 排班 · 核算汇总</span>
+    </div>
+    <div class="doc-tip" style="margin-top:20px;">考勤结算功能正在接入，完成后可在此上传考勤与排班表、按规则核算并导出结算结果。当前版本暂不可操作，可先在「使用说明」查看预留章节。</div>
+</div>
+</div>
+
 </section>
 
 <!-- ===== 视图：文档 ===== -->
@@ -2540,6 +2611,7 @@ function mtCloudPush(key){
   <div class="ts-left">
     <button  class="tool-tab active" data-doc-tab="archive" onclick="switchDoc('archive')">巡查台账说明</button>
     <button  class="tool-tab" data-doc-tab="express" onclick="switchDoc('express')">快递月结说明</button>
+    <button  class="tool-tab" data-doc-tab="attendance" onclick="switchDoc('attendance')">考勤结算说明</button>
   </div>
   <span class="ts-note">使用文档·操作指南</span>
 </div>
@@ -2615,7 +2687,7 @@ function mtCloudPush(key){
 
     <div class="doc-entry" id="d4">
       <h3><i>04</i>数据与备份</h3>
-      <p>未登录时，台账记录与配置都存在本机浏览器的 localStorage 里，不上传服务器；登录后按「06 登录与同步」的规则同步云端。清缓存、换设备、无痕模式时若没有登录，数据不会跟过去。</p>
+      <p>登录后才同步加载对应账号的数据；退出登录或登录会话失效时，本地缓存的业务数据会自动清除，本机不会留存配置、巡检记录等敏感数据。未登录状态仅可预览界面，无法查看、操作业务数据。</p>
       <ul>
         <li>“导出”把全部记录写成 xlsx，同时记下导出时间；</li>
         <li>“导入”读入一个 xlsx 后会问：追加合并（保留原记录，新记录加在后面，五项全同的自动跳过不重复）或覆盖替换（清空原记录只留这个文件），换设备恢复旧表一般选覆盖；</li>
@@ -2642,7 +2714,7 @@ function mtCloudPush(key){
         <li>记住密码：勾选后本地保存账号与密码，有效期 7 天，到期自动清除；共用电脑建议不勾选；</li>
         <li>关闭面板：点遮罩空白处或底部「关闭」都能退出。</li>
       </ul>
-      <div class="doc-tip">未登录也能照常使用，数据仅存本机；清理浏览器记录会一并丢失，重要配置仍建议定期导出备份。</div>
+      <div class="doc-tip">未登录时只能浏览界面，识别、导入、导出、配置这些操作都需要先登录；重要配置仍建议定期导出备份。</div>
     </div>
 
     
@@ -2734,7 +2806,7 @@ function mtCloudPush(key){
       <div class="doc-entry" id="x5">
         <h3><i>05</i>导出、数据与常见问题</h3>
         <p>点「导出汇总 Excel」生成 xlsx：部门汇总、明细清单、未匹配清单、到付清单（含每条的处理状态：待处理 / 已加入账单 / 已删除）；有手工忽略的行会多一张「人工忽略清单」。明细清单按原账单整行照搬，列顺序不变，只在末尾补工号（花名册）、部门编码、部门名称三列，不再导出部门配置表。</p>
-        <p>配置与映射默认存在本机浏览器里：未登录时清缓存、换浏览器、无痕模式都不会跟过去，换设备前先导出一份配置备份；登录后配置随账号同步，表单录入内容仍只在本地。</p>
+        <p>登录后才同步加载对应账号的配置；退出登录或登录会话失效时，本地缓存的配置会自动清除，本机不会留存。未登录状态仅可预览界面，无法查看、操作业务数据；换设备前仍建议先导出一份配置备份。</p>
         <ul>
           <li>大半记录进未匹配：先核对花名册的行政组织名称和「部门映射」里的行政组织名称，首尾斜杠会自动忽略，但空格、括号、层级文字、全角半角必须一致；再查姓名有没有多余空格或重名；</li>
           <li>明明路径一样却没匹配上：把两边路径复制出来逐段比对，常见是多一个空格、括号用了全角、或层级名称写的是简称；</li>
@@ -2750,17 +2822,49 @@ function mtCloudPush(key){
         <p>点右上角「登录」按钮唤起登录面板。登录成功后入口换成头像，点开可查看账号与同步状态；账号密码校验失败时面板不会关闭，已填内容保留，下方红字说明具体原因。</p>
         <ul>
           <li>同步范围：只同步配置数据，部门映射、人员映射、人员类型规则、字段识别、表结构随账号走，换台电脑登录后不必重配；</li>
-          <li>表单内容：上传的账单、花名册以及识别后的清单、到付处理状态只在本地处理，不上传云端，换设备或清理浏览器记录后不会自动回来；</li>
+          <li>表单内容：上传的账单、花名册以及识别后的清单、到付处理状态只在使用期间保留，退出登录后不会自动回来，需要留存请按第 05 节导出；</li>
           <li>记住密码：勾选后本地保存账号与密码，有效期 7 天，到期自动清除；共用电脑建议不勾选；</li>
           <li>关闭面板：点遮罩空白处或底部「关闭」都能退出。</li>
         </ul>
-        <div class="doc-tip">账单与清单不上云，换电脑前仍要按第 05 节导出汇总；配置在登录后会自动同步。</div>
+        <div class="doc-tip">账单与清单只在这次使用期间保留，换电脑前仍要按第 05 节导出汇总；配置在登录后会自动同步。</div>
       </div>
     
         </div>
       </div>
     </div>
 
+<div id="doc-attendance" hidden>
+      <div class="doc-wrap">
+        <p class="page-lede">考勤结算工具的操作说明将随功能一并补齐，以下为预留章节。</p>
+        <aside class="doc-side">
+          <div class="doc-side-h">目录 / CONTENTS</div>
+          <div class="toc-line">
+            <button class="toc-btn" onclick="scrollToSec('a1')">01 录入与识别</button>
+            <button class="toc-btn" onclick="scrollToSec('a2')">02 配置规则</button>
+            <button class="toc-btn" onclick="scrollToSec('a3')">03 结算与导出</button>
+            <button class="toc-btn" onclick="scrollToSec('a4')">04 登录与同步</button>
+          </div>
+        </aside>
+        <div class="doc-main">
+          <div class="doc-entry" id="a1">
+            <h3><i>01</i>录入与识别</h3>
+            <p>待接入：上传考勤表 / 排班表后的识别与校对说明，稍后补充。</p>
+          </div>
+          <div class="doc-entry" id="a2">
+            <h3><i>02</i>配置规则</h3>
+            <p>待接入：人员、班次、加班与缺勤等核算规则的配置说明，稍后补充。</p>
+          </div>
+          <div class="doc-entry" id="a3">
+            <h3><i>03</i>结算与导出</h3>
+            <p>待接入：核算结果预览、调整与 Excel 导出说明，稍后补充。</p>
+          </div>
+          <div class="doc-entry" id="a4">
+            <h3><i>04</i>登录与同步</h3>
+            <p>登录后才同步加载对应账号的数据；退出登录或会话失效时，本地缓存的业务数据会自动清除。未登录状态仅可预览界面，无法查看、操作业务数据。</p>
+          </div>
+        </div>
+      </div>
+    </div>
 <div class="foot-line">
       <div id="docFootTitle">巡查台账 · 使用说明</div>
     </div>
@@ -2783,45 +2887,39 @@ function mtCloudPush(key){
     </div>
 
     <div class="log-item">
+      <div class="log-date"><b>12/1</b>2026</div>
+      <div class="log-rail" aria-hidden="true"></div>
+      <div class="log-body">
+        <h3>登录鉴权与数据安全升级<span class="log-tag">安全优化</span></h3>
+        <ul>
+          <li>登录鉴权能力优化，会话到期后自动失效，保持和标准鉴权体验一致。</li>
+          <li>安全加固：登出或会话失效时，自动清理本地全部业务缓存，避免数据遗留泄露。</li>
+          <li>权限控制：上传、识别、导出、配置等业务操作增加登录校验，未登录仅支持界面浏览。</li>
+          <li>会话时效逻辑优化：页面初始化加载时校验会话有效期；页面长时间挂起过夜不会主动打断编辑录入，仅在执行业务操作时才校验。</li>
+          <li>文档同步：更新使用说明，更正数据存储相关描述。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="log-item">
       <div class="log-date"><b>11/23</b>2026</div>
       <div class="log-rail" aria-hidden="true"></div>
       <div class="log-body">
-        <h3>快递月结·设置弹窗体验优化<span class="log-tag">交互优化</span></h3>
+        <h3>快递月结·设置弹窗优化<span class="log-tag">交互优化</span></h3>
         <ul>
-          <li>Tab标签切换增加平滑动态高度过渡动画，解决切换面板弹窗忽高忽低跳动问题。</li>
-          <li>修复重复点击同一Tab重复执行动画抖动问题；增加无障碍动画降级适配。</li>
-          <li>人员映射布局对齐部门映射：调整按钮排布，【添加映射】放置首位，精简按钮文案，移除无用的清空输入按钮。</li>
-          <li>移除独立部门搜索输入框，复用现有可搜索下拉组件完成部门筛选选择，界面更简洁。</li>
+          <li>Tab 切换增加平滑高度过渡，修复重复点击抖动，并做减少动态效果降级适配。</li>
+          <li>人员映射布局对齐部门映射，【添加映射】置首、精简按钮文案；移除独立部门搜索框，复用可搜索下拉筛选。</li>
         </ul>
-        <h3>顶部导航增强<span class="log-tag">视觉优化</span></h3>
+        <h3>导航与配置界面整理<span class="log-tag">界面优化</span></h3>
         <ul>
-          <li>导航阴影：页面滚动超过 8px 时顶部导航浮现柔和阴影，回到顶部自动消失，过渡 0.25s；浅色白底，不引入暗黑模式。</li>
-          <li>激活态改造：取消每个菜单项各自的下划线，改为所有菜单共用一条下划线，切换时平滑滑动到对应链接下方，线条粗细与位置与原来一致。</li>
-          <li>Bug修复：修复切换「工具集」后导航与 LOGO 整体横向偏移——页面高度跨过视口阈值时滚动条出现/消失，可视宽度突变带动居中布局横移；改为始终预留滚动条槽位，宽度恒定不再跳。</li>
-          <li>功能优化：人员类型配置弹窗移除上移、下移按钮与排序逻辑，仅保留添加、删除规则功能。</li>
+          <li>导航滚动浮现柔和阴影，菜单共用一条滑动下划线；修复切换「工具集」后导航整体横移的问题。</li>
+          <li>人员类型配置移除上移、下移按钮与排序逻辑，仅保留添加、删除规则。</li>
+          <li>配置区按钮集中一排，板块卡片只保留名称与操作入口，新增板块改为独立弹窗；部门、人员映射表格限高 6 条，超出内部滚动。</li>
         </ul>
-        <h3>配置界面优化<span class="log-tag">界面优化</span></h3>
+        <h3>巡查记录与板块面板升级<span class="log-tag">功能优化</span></h3>
         <ul>
-          <li>全局配置区布局调整：「新增板块」按钮移到「导出配置 / 导入配置」右侧，用黑底主按钮样式与两个次要按钮区分，配置类操作集中在一排。</li>
-          <li>板块卡片精简：卡片不再显示关键词、优先级、重点项、楼层映射、负责人等详情，只保留板块名称与板块操作入口；所有字段仍在编辑弹窗内维护，逻辑不变。</li>
-          <li>新增板块改为独立弹窗：点「新增板块」唤起与编辑板块同样式的表单弹窗，板块列表区不再插一张竖版表单，排布更整齐。</li>
-          <li>新增板块表单排版优化：标签在上、输入框在下，行距拉开；优先级输入框单独收窄，辅助说明改为标签后的浅灰小字，底部按钮靠右对齐。</li>
-          <li>部门映射表格、人员映射表格容器限定可视行数：固定展示 6 条，超出部分在容器内滚动，避免配置页越拉越长。</li>
-        </ul>
-        <h3>巡查记录能力升级<span class="log-tag">功能优化</span></h3>
-        <ul>
-          <li>搜索支持日期检索：除关键词、负责人外，可输入 2026-11-18、11-18、2026-11 等写法按巡查日期筛选，也支持「关键词 + 日期」组合搜索；识别不出日期时退回原文本搜索。</li>
-          <li>搜索框占位文字改为「搜索关键词、负责人、日期」，给日期检索入口提示。</li>
-          <li>巡查记录列表增加分页，默认每页 10 条，带总条数、当前区间与上一页/下一页，搜索或筛选后自动回到第 1 页，解决记录增多后页面无限拉长、加载卡顿的问题。</li>
-          <li>列表倒序展示：日期最新的记录排在最上面，同一天里后登记的排在同日最前，登记完一眼就能看到今天新增了哪些问题；序号随展示顺序从 1 递增。</li>
-          <li>导出保持正序：导出 Excel 与「追加导出」仍按时间由早到晚排列（11/1 在第一行、11/2 第二行……），同一天按登记先后，方便归档汇总；页面展示与导出互不影响。</li>
-          <li>搜索、分页、编辑、删除逻辑不变，筛选后同样按倒序展示。</li>
-        </ul>
-        <h3>板块配置面板内编辑<span class="log-tag">交互优化</span></h3>
-        <ul>
-          <li>板块配置改为面板内编辑：点击板块名称，卡片按 transitions.dev Accordion 原位展开，编辑表单直接在面板里展开，不再另开弹窗，字段与原来一致（名称、关键词、优先级、负责人、重点项、楼层映射）。</li>
-          <li>交互调整：移除「编辑板块」按钮与展开箭头，卡片只保留板块名称与右侧常驻的「删除板块」；一次只展开一个板块，其余自动收起；点「删除板块」不触发展开。</li>
-          <li>面板底部「保存板块」就地保存并刷新标题，旁边有一闪的「已保存」提示，「收起」可折叠面板；动画兼容系统「减少动态效果」偏好。</li>
+          <li>搜索支持日期检索与「关键词 + 日期」组合筛选；列表分页（每页 10 条）、按日期倒序展示，导出仍保持时间正序。</li>
+          <li>板块配置改为面板内手风琴展开编辑，一次只展开一个，就地保存并刷新标题，不再另开弹窗。</li>
         </ul>
       </div>
     </div>
@@ -3007,9 +3105,9 @@ var TITLES = {
 };
 var TOOL_MEM_KEY = 'mini_last_tool_v1';
 var DOC_MEM_KEY  = 'mini_last_doc_v1';
-var TOOLS = {archive:'巡查台账', express:'快递月结'};
-var DOCS  = {archive:'巡查台账说明', express:'快递月结说明'};
-var DOC_FOOT = {archive:'巡查台账 · 使用说明', express:'快递月结 · 使用说明'};
+var TOOLS = {archive:'巡查台账', express:'快递月结', attendance:'考勤结算'};
+var DOCS  = {archive:'巡查台账说明', express:'快递月结说明', attendance:'考勤结算说明'};
+var DOC_FOOT = {archive:'巡查台账 · 使用说明', express:'快递月结 · 使用说明', attendance:'考勤结算 · 使用说明'};
 
 function memGet(k, def){
     try {
@@ -3055,8 +3153,10 @@ function applyTool(tool){
     if (!TOOLS[tool]) tool = 'archive';
     var pa = document.getElementById('pane-archive');
     var pe = document.getElementById('tool-express');
+    var pat = document.getElementById('tool-attendance');
     if (pa) pa.hidden = (tool !== 'archive');
     if (pe) pe.hidden = (tool !== 'express');
+    if (pat) pat.hidden = (tool !== 'attendance');
     var tabs = document.querySelectorAll('[data-tool-tab]');
     for (var i2 = 0; i2 < tabs.length; i2++){
         if (tabs[i2].getAttribute('data-tool-tab') === tool) tabs[i2].classList.add('active');
@@ -3076,8 +3176,10 @@ function applyDoc(doc){
     if (!DOCS[doc]) doc = 'archive';
     var da = document.getElementById('doc-archive');
     var de = document.getElementById('doc-express');
+    var dat = document.getElementById('doc-attendance');
     if (da) da.hidden = (doc !== 'archive');
     if (de) de.hidden = (doc !== 'express');
+    if (dat) dat.hidden = (doc !== 'attendance');
     var tabs = document.querySelectorAll('[data-doc-tab]');
     for (var i2 = 0; i2 < tabs.length; i2++){
         if (tabs[i2].getAttribute('data-doc-tab') === doc) tabs[i2].classList.add('active');
@@ -3260,6 +3362,7 @@ function saveCfgLocal() {
 }
 
 function openCfgModal() {
+    if (!mtAuthGuard()) return;
     renderCfgPanel();
     openModal('cfgMask');
 }
@@ -3341,6 +3444,7 @@ function normSpace(raw) {
     return t.trim();
 }
 function openPreview() {
+    if (!mtAuthGuard()) return;
     const text = document.getElementById("inputText").value.trim();
     if (!text) {
         alert("请粘贴问题");
@@ -3690,6 +3794,7 @@ function delRec(idx) {
     renderTable();
 }
 function exportXlsx() {
+    if (!mtAuthGuard()) return;
     if (!recordList.length) {
         alert("暂无记录");
         return;
@@ -3714,6 +3819,7 @@ function exportXlsx() {
     }
 }
 document.getElementById("fileAppend").addEventListener("change", async function (e) {
+    if (!mtAuthGuard()) return;
     const f = e.target.files[0];
     if (!f) return;
     try {
@@ -3732,6 +3838,7 @@ document.getElementById("fileAppend").addEventListener("change", async function 
     e.target.value = "";
 });
 document.getElementById("fileImport").addEventListener("change", async function (e) {
+    if (!mtAuthGuard()) return;
     const f = e.target.files[0];
     if (!f) return;
     try {
@@ -4057,6 +4164,7 @@ function delPlate(idx) {
     renderCfgPanel();
 }
 function exportCfg() {
+    if (!mtAuthGuard()) return;
     const blob = new Blob([JSON.stringify(cfg, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -4066,6 +4174,7 @@ function exportCfg() {
     URL.revokeObjectURL(url);
 }
 document.getElementById("cfgImport").addEventListener("change", async function (e) {
+    if (!mtAuthGuard()) return;
     const f = e.target.files[0];
     if (!f) return;
     const txt = await f.text();
@@ -4083,6 +4192,7 @@ document.getElementById("cfgImport").addEventListener("change", async function (
     e.target.value = "";
 });
 function clearAll() {
+    if (!mtAuthGuard()) return;
     if (!confirm("清空全部台账记录？配置不会清空")) return;
     recordList = [];
     saveRecLocal();
@@ -4377,6 +4487,7 @@ function hideMask(el) { if (!el) return; el.classList.remove("is-show"); el.setA
 function maskOn(el) { return !!el && el.classList.contains("is-show"); }
 
 function openSettings() {
+  if (!mtAuthGuard()) return;
   /* 先打开遮罩，再渲染内容：渲染anything出错也不会出现「点了配置没反应」，
      错误会直接摆在面板里，而不是静默失败 */
   var ms = q("#modalSettings");
@@ -4663,6 +4774,7 @@ function renderBackupStat() {
 }
 
 function exportConfig() {
+    if (!mtAuthGuard()) return;
   var data = {
     app: "顺丰月结账单-姓名部门匹配",
     version: 1,
@@ -4687,6 +4799,7 @@ function exportConfig() {
 var pendingBk = null;
 
 function importConfig(input) {
+    if (!mtAuthGuard()) return;
   var f = input.files && input.files[0];
   if (!f) return;
   var fr = new FileReader();
@@ -5239,9 +5352,10 @@ function applyMapToUnmatch() {
   return moved;
 }
 
-function pickMapFile() { q("#fileMapImport").click(); }
+function pickMapFile() { if (!mtAuthGuard()) return; q("#fileMapImport").click(); }
 
 function importMapFile(input) {
+  if (!mtAuthGuard()) return;
   var file = input.files && input.files[0];
   if (!file) return;
   var fr = new FileReader();
@@ -5302,6 +5416,7 @@ function mapTemplate() {
 
 /* 清空部门映射：破坏性操作，二次确认 */
 function clearDept() {
+    if (!mtAuthGuard()) return;
   var n = loadDept().length;
   if (!n) { toast("还没有部门映射记录"); return; }
   if (!confirm("确定清空全部 " + n + " 条部门映射？清空后要重新点「开始识别匹配」才会重算。")) return;
@@ -5312,6 +5427,7 @@ function clearDept() {
 }
 
 function clearManual() {
+    if (!mtAuthGuard()) return;
   var m = loadMap(), n = Object.keys(m).length;
   if (!n) { toast("还没有人员映射记录"); return; }
   if (!confirm("确定清空全部 " + n + " 条人员映射？清空后未匹配的单据要重新指定。")) return;
@@ -5340,6 +5456,7 @@ function isBadNo(no){
 }
 
 function doMatch() {
+    if (!mtAuthGuard()) return;
   if (!billRaw.length) { toast("请先导入顺丰账单"); return; }
   if (fieldState.bill.invalid) {
     showWarn("账单表头校验未通过，已停止识别", buildWarnBody(q("#billFileInfo").textContent.replace("文件：", ""), fieldState.bill.headers || [], [], []));
@@ -6255,6 +6372,7 @@ function renderTable(tab) {
 
 /* ---------- 导出 ---------- */
 function exportExcel() {
+    if (!mtAuthGuard()) return;
   if (!validRows.length && !excludedRows.length && !unmatchRows.length && !collectRows.length) { toast("暂无可导出数据"); return; }
   /* 有原始账单文件就走「复刻原表样式」的导出，失败再退回纯数据导出 */
   if (billBuf && /xlsx$/i.test(fileStore.bill || "")) {
@@ -6461,14 +6579,14 @@ window.onload = function () {
   });
 
   var dropBill = q("#dropBill"), fileBill = q("#fileBill");
-  dropBill.onclick = function () { fileBill.click(); };
+  dropBill.onclick = function () { if (!mtAuthGuard()) return; fileBill.click(); };
   fileBill.onchange = function () { if (fileBill.files[0]) onBillFile(fileBill.files[0]); fileBill.value = ""; };
   dropBill.ondragover = function (e) { e.preventDefault(); dropBill.classList.add("hover"); };
   dropBill.ondragleave = function () { dropBill.classList.remove("hover"); };
   dropBill.ondrop = function (e) { e.preventDefault(); dropBill.classList.remove("hover"); if (e.dataTransfer.files[0]) onBillFile(e.dataTransfer.files[0]); };
 
   var dropRoster = q("#dropRoster"), fileRoster = q("#fileRoster");
-  dropRoster.onclick = function () { fileRoster.click(); };
+  dropRoster.onclick = function () { if (!mtAuthGuard()) return; fileRoster.click(); };
   fileRoster.onchange = function () { if (fileRoster.files[0]) onRosterFile(fileRoster.files[0]); fileRoster.value = ""; };
   dropRoster.ondragover = function (e) { e.preventDefault(); dropRoster.classList.add("hover"); };
   dropRoster.ondragleave = function () { dropRoster.classList.remove("hover"); };
@@ -6485,7 +6603,7 @@ window.onload = function () {
 };
 
 /* ===== 部门批量导入 ===== */
-function pickDeptFile(){ q("#fileDeptImport").click(); }
+function pickDeptFile(){ if (!mtAuthGuard()) return; q("#fileDeptImport").click(); }
 
 /* 单元格深清洗：零宽字符 / 不换行空格 / 全角空格 / 换行 / 成对引号 / 连续空格 */
 function deepClean(v){
@@ -6676,6 +6794,7 @@ function showDeptImportReport(rep){
 
 /* 导入核算组织映射表：核算组织编码 / 行政组织名称 / 核算组织名称 */
 function importDeptFile(input){
+  if (!mtAuthGuard()) return;
   var file = input.files && input.files[0];
   if (!file) return;
   var fr = new FileReader();
@@ -6904,6 +7023,7 @@ function pickSheet(kind) {
 
 var billBuf = null;   /* 账单原始文件二进制，导出明细时按它复刻单元格样式 */
 function readWorkbook(file, kind) {
+    if (!mtAuthGuard()) return;
   var fr = new FileReader();
   fr.onload = function (e) {
     var wb;
@@ -6987,6 +7107,7 @@ function changeHeadRowCfg(kind, val) {
   else renderLayoutCfg();
 }
 function reparseAll() {
+    if (!mtAuthGuard()) return;
   if (!wbStore.bill && !wbStore.roster) { toast("请先上传账单或花名册"); return; }
   if (wbStore.bill) handleWorkbook("bill");
   if (wbStore.roster) handleWorkbook("roster");
@@ -7267,6 +7388,36 @@ window.EXPRESS = {
     }, 240);
   }
   $("mtLoginTrigger").onclick = openLogin;
+  window.mtOpenLogin = openLogin;
+
+  /* ---------- 下线：销毁会话 + 清空本机业务缓存 ----------
+     不写任何提示，表现与原生会话失效一致；
+     askLogin 为 true 时，刷新后自动唤起登录面板（点功能动作被拦下时用） */
+  function fullSignOut(opt){
+    opt = opt || {};
+    var draft = "";
+    var ta = document.getElementById("inputText");
+    if (ta) draft = ta.value;
+    var finished = false;
+    function done(){
+      if (finished) return;
+      finished = true;
+      mtLocalSweep();                    /* 业务缓存 + 会话键一并抹掉 */
+      try{
+        sessionStorage.clear();
+        if (draft) sessionStorage.setItem(MT_DRAFT_KEY, draft);
+        if (opt.askLogin) sessionStorage.setItem(MT_ASK_LOGIN_KEY, "1");
+      }catch(e){}
+      mtUid = null; mtEmail = ""; mtReady = false;
+      clearUI();
+      try{ location.reload(); }catch(e){}
+    }
+    if (mtClient && mtClient.auth){
+      try{ mtClient.auth.signOut().then(done, done); }catch(e){ done(); }
+      setTimeout(done, 1600);            /* 断网时不等服务端，直接本地清干净 */
+    } else done();
+  }
+  window.mtFullSignOut = fullSignOut;
 
   /* ---------- 头像 ---------- */
   function initial(name){
@@ -7284,7 +7435,7 @@ window.EXPRESS = {
     if (m.indexOf("invalid login credentials") >= 0) return "邮箱或密码不正确";
     if (m.indexOf("email not confirmed") >= 0) return "该邮箱尚未确认，请在后台标记为已验证";
     if (m.indexOf("rate limit") >= 0) return "尝试过于频繁，请稍后再试";
-    if (m.indexOf("failed to fetch") >= 0 || m.indexOf("network") >= 0) return "网络异常，无法连接云端";
+    if (m.indexOf("failed to fetch") >= 0 || m.indexOf("network") >= 0) return "网络异常，请稍后重试";
     return msg || "登录失败，请重试";
   }
 
@@ -7308,7 +7459,7 @@ window.EXPRESS = {
       else if (email.indexOf("@") >= 0) err(loginErr, "请输入登录密码");
     }
     if (bad) return;
-    if (!mtClient){ err(loginErr, "云端组件未就绪，请刷新页面重试"); return; }
+    if (!mtClient){ err(loginErr, "登录组件未就绪，请刷新页面重试"); return; }
 
     busy = true;
     var btn = $("mtLoginSubmit");
@@ -7322,6 +7473,8 @@ window.EXPRESS = {
         err(loginErr, friendly(res.error.message));
         return;
       }
+      /* 登录成功：记录本次登录的失效时刻（登录日往后第 7 天 00:00） */
+      mtSetLoginExpire();
       /* 登录成功：按勾选状态保存 / 清除凭据 */
       if (remBox.checked) remSave(email, pwd); else remClear();
       $("mtPassword").value = "";
@@ -7353,7 +7506,7 @@ window.EXPRESS = {
     var s = $("mtDdSync");
     if (mtReady){ s.textContent = "数据已同步"; s.style.color = "#27ae60"; dot.className = "mt-dot on"; }
     else if (mtUid){ s.textContent = "已登录（数据同步异常）"; s.style.color = "#d92b1e"; dot.className = "mt-dot on off"; }
-    else { s.textContent = "未登录 · 数据仅存本机"; s.style.color = ""; dot.className = "mt-dot"; }
+    else { s.textContent = "未登录"; s.style.color = ""; dot.className = "mt-dot"; }
   }
 
   /* ---------- 资料 / 改密 / 退出 ---------- */
@@ -7373,17 +7526,15 @@ window.EXPRESS = {
         ["mtOldErr","mtNewErr","mtCfErr","mtPwdErr"].forEach(function(id){ err($(id), ""); });
         openMask(maskPwd);
       } else if (act === "pull"){
-        if (!mtUid) return;
+        if (!mtAuthGuard()) return;
         localStorage.removeItem(MT_HYDRATED_KEY);
         mtReady = false;
         setDdState();
         toast("正在同步数据…");
         hydrate(mtUid).then(setDdState);
       } else if (act === "logout"){
-        if (!mtClient) return;
-        mtClient.auth.signOut().then(function(){
-          toast("已退出登录，数据仍保留在本机");
-        });
+        /* 退出登录：销毁会话并清空本机全部业务缓存，不弹任何提示 */
+        fullSignOut();
       }
     };
   });
@@ -7451,7 +7602,7 @@ window.EXPRESS = {
       if (res.error){
         mtReady = false;
         setDdState();
-        toast("云端读取失败：" + res.error.message, true);
+        toast("数据读取失败：" + res.error.message, true);
         return;
       }
       var rows = res.data || [];
@@ -7479,7 +7630,7 @@ window.EXPRESS = {
         chain = chain.then(function(){ return mtCloudWrite(k, v); });
       });
       chain.then(function(){
-        if (pushed) toast("已把本机数据上传到云端（" + pushed + " 项）");
+        if (pushed) toast("已同步 " + pushed + " 项配置");
       });
     });
   }
@@ -7529,16 +7680,40 @@ window.EXPRESS = {
     hydrate(mtUid).then(setDdState);
   }
 
+  /* 静默下线后是否需要把登录面板唤起来（只在下线由功能动作触发时才置位） */
+  function askLogin(){
+    try{
+      if (sessionStorage.getItem(MT_ASK_LOGIN_KEY) === "1"){
+        sessionStorage.removeItem(MT_ASK_LOGIN_KEY);
+        setTimeout(openLogin, 100);
+      }
+    }catch(e){}
+  }
+
+  /* 输入框草稿：上一次静默下线暂存在会话里，回填后立刻销毁 */
+  try{
+    var draftKeep = sessionStorage.getItem(MT_DRAFT_KEY);
+    if (draftKeep !== null){
+      var taKeep = document.getElementById("inputText");
+      if (taKeep) taKeep.value = draftKeep;
+      sessionStorage.removeItem(MT_DRAFT_KEY);
+    }
+  }catch(e){}
+
   /* 启动 */
   if (!mtInitClient()){
-    toast("云端组件加载失败，本机模式可用", true);
+    toast("登录组件加载失败，请刷新页面重试", true);
     setDdState();
     return;
   }
 
   mtClient.auth.getSession().then(function(res){
     var s = res && res.data ? res.data.session : null;
-    if (s) onAuth(s); else setDdState();
+    if (!s){ setDdState(); askLogin(); return; }
+    /* 页面加载即校验时效：已失效直接静默下线，不弹任何提示 */
+    if (mtLoginExpired()){ fullSignOut({ askLogin: false }); return; }
+    onAuth(s);
+    askLogin();
   }).catch(function(){ setDdState(); });
 
   mtClient.auth.onAuthStateChange(function(event, session){
