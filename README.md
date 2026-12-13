@@ -2,7 +2,7 @@
 
 面向物业行政与安管日常工作的轻量工具集：**巡查台账、快递月结、考勤结算**三个模块合并在一个页面里，纯前端运行，零构建、零 CDN，断网或内网环境同样可用。
 
-![version](https://img.shields.io/badge/version-v1.198-black)
+![version](https://img.shields.io/badge/version-v1.202-black)
 ![build](https://img.shields.io/badge/build-none-brightgreen)
 ![runtime](https://img.shields.io/badge/runtime-browser--only-black)
 ![offline](https://img.shields.io/badge/offline-ready-black)
@@ -19,6 +19,24 @@
 - **不堆功能**：黑白灰红四色、统一间距与圆角，桌面优先，移动端可查可改。
 
 线上地址：[https://mrzhang969.github.io/zhangchen/](https://mrzhang969.github.io/zhangchen/)
+
+---
+
+## 界面预览
+
+![MINI TOOLKIT 首页](assets/readme/home.png)
+
+**巡查台账**
+
+![巡查台账](assets/readme/ledger.png)
+
+**快递月结**
+
+![快递月结](assets/readme/express.png)
+
+**考勤结算**
+
+![考勤结算](assets/readme/attendance.png)
 
 ---
 
