@@ -111,7 +111,13 @@
 ```
 .
 ├── index.html              # 唯一部署入口：页面、样式与全部业务逻辑
-├── favicon.svg             # 站点图标（固定黑色，仓库根目录）
+├── favicon.svg             # 站点图标（固定黑色，与 index.html 同级）
+├── assets/
+│   └── readme/             # README 界面预览截图
+│       ├── home.png
+│       ├── ledger.png
+│       ├── express.png
+│       └── attendance.png
 ├── vendor/
 │   ├── xlsx.full.min.js    # Excel 读写（首屏加载）
 │   ├── exceljs.min.js      # 样式化导出（按需加载）
