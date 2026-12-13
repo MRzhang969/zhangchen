@@ -135,25 +135,28 @@
 ### 本地直接使用
 
 1. 下载或克隆仓库。
-2. 打开 `index.html`。正式使用建议通过线上地址或本地静态服务器访问；只想查看界面时可直接双击。
+2. 打开 `index.html`。只想查看界面时可直接双击；正式使用推荐通过线上地址或本地静态服务器访问，直接双击打开时，部分登录或云端功能可能受浏览器限制。
 3. Excel 导入、导出在本地完成，不依赖网络。
-4. 登录与云端配置同步依赖网络，建议通过 `http://` 或 `https://` 访问。
 
 > `file://` 下登录与云端同步可能受浏览器安全策略限制；需要登录时，用本地静态服务器打开，例如 `python3 -m http.server 8080`，再访问 `http://localhost:8080/`。
 
 ### 部署到 GitHub Pages
 
-1. 将 `index.html`、`favicon.svg`、`vendor/` 放在仓库根目录同一层级。
+1. 将 `index.html`、`favicon.svg`、`vendor/`、`assets/` 放在仓库根目录同一层级。
 2. 进入仓库 **Settings → Pages**，Source 选择 `Deploy from a branch`，分支选 `main`，目录选 `/ (root)`。
 3. 保存后等待构建，访问 `https://<用户名>.github.io/<仓库名>/`。
 
-仓库使用项目型子路径，因此代码内全部采用相对路径（`./vendor/...`、`./favicon.svg`），不要改成以 `/` 开头的绝对路径。
+仓库使用项目型子路径，因此代码内全部采用相对路径（`./vendor/...`、`./favicon.svg`、`./assets/...`），不要改成以 `/` 开头的绝对路径。
+
+### 部署到 Cloudflare Pages
+
+连接仓库后直接部署，无需构建命令，输出目录选择根目录。目录层级和 `./` 相对路径要求与 GitHub Pages 一致。
 
 ### 更新版本
 
 1. 修改 `index.html`。
 2. 需要留档时复制一份为 `数据库vX.XXX.html`。
-3. 提交并推送，GitHub Pages 会自动发布。
+3. 提交并推送，GitHub Pages 或 Cloudflare Pages 会自动发布。
 
 项目无构建产物，也没有依赖安装步骤。
 
