@@ -2,7 +2,7 @@
 
 **巡查台账、快递月结、考勤结算**，收进一个纯前端页面。零构建、零 CDN，可离线或在内网使用。
 
-![version](https://img.shields.io/badge/version-v1.202-black)
+![version](https://img.shields.io/badge/version-v1.205-black)
 ![build](https://img.shields.io/badge/build-none-brightgreen)
 ![runtime](https://img.shields.io/badge/runtime-browser--only-black)
 ![offline](https://img.shields.io/badge/offline-ready-black)
@@ -11,7 +11,7 @@
 
 ## 简介
 
-日常台账、账单匹配和月度考勤结算，通常散落在多个 Excel 模板与人工核对流程里。MINI TOOLKIT 把这三件事收进一个单文件页面：
+日常台账、账单匹配和月度考勤结算，通常散落在多个 Excel 模板与人工核对流程里。MINI TOOLKIT 把这三件事收进一个纯静态页面：
 
 - **无需构建**：没有 Node、Python，也不用打包，部署就是丢静态文件。
 - **离线可用**：Excel 解析与导出在本地完成，不依赖外部 CDN。
@@ -83,7 +83,7 @@
 
 | 层面 | 方案 |
 | --- | --- |
-| 页面 | 单文件 `index.html`，原生 HTML / CSS / JavaScript，无框架、无打包器 |
+| 页面 | `index.html` + `css/app.css` + `js/*`，原生 HTML / CSS / JavaScript，无框架、无打包器 |
 | Excel 读写 | [SheetJS](https://sheetjs.com/) `xlsx.full.min.js`，本地加载 |
 | 样式化导出 | [ExcelJS](https://github.com/exceljs/exceljs) `exceljs.min.js`，导出时按需加载 |
 | 多簿打包 | [JSZip](https://stuk.github.io/jszip/) `jszip.min.js`，按需加载 |
@@ -110,8 +110,22 @@
 
 ```
 .
-├── index.html              # 唯一部署入口：页面、样式与全部业务逻辑
+├── index.html              # 部署入口：页面结构 + 少量必须早执行的内联前置脚本
 ├── favicon.svg             # 站点图标（固定黑色，与 index.html 同级）
+├── css/
+│   └── app.css             # 全站样式，按原顺序合并（基础 → 登录/云同步 → 弹窗锁）
+├── js/
+│   ├── cloud-bootstrap.js  # 云同步核心，必须在业务脚本之前
+│   ├── login-guard.js      # 登录时效守卫 + 本地清理
+│   ├── app.js              # 站点路由 + 巡查台账
+│   ├── express.js          # 快递月结
+│   ├── home.js             # 首页入场动画
+│   ├── auth-ui.js          # 登录 / 资料 / 云同步界面
+│   ├── dependency-check.js # 依赖自检
+│   ├── nav.js              # 导航滚动阴影与入场状态
+│   ├── attendance.js       # 考勤结算
+│   ├── modal-lock.js       # 弹窗 ESC / 遮罩 / 背景滚动锁
+│   └── toast.js            # 通用确认弹窗与轻提示
 ├── assets/
 │   └── readme/             # README 界面预览截图
 │       ├── home.png
@@ -119,14 +133,15 @@
 │       ├── express.png
 │       └── attendance.png
 ├── vendor/
+│   ├── supabase.min.js     # Supabase SDK（首屏加载）
 │   ├── xlsx.full.min.js    # Excel 读写（首屏加载）
 │   ├── exceljs.min.js      # 样式化导出（按需加载）
 │   └── jszip.min.js        # 多工作簿打包（按需加载）
-├── 数据库v1.xxx.html        # 历史版本快照，仅作归档，不参与部署
+├── 数据库v1.xxx.html        # 历史版本快照，单文件归档，不参与部署
 └── README.md
 ```
 
-> GitHub Pages 只会自动打开根目录的 `index.html`。版本迭代时更新 `index.html`，历史快照另存为 `数据库vX.XXX.html` 即可。
+> `index.html` 末尾的脚本顺序是运行契约：`vendor/supabase` → `vendor/xlsx` → `cloud-bootstrap` → `login-guard` → 业务模块。外置脚本统一使用 `defer`，靠声明顺序保证执行顺序；`head` 里的 `syncVh` 必须保持内联、不能加 `defer`。调整顺序或改成 `type="module"`，都会破坏现有内联 `onclick` 与全局命名空间。
 
 ---
 
@@ -135,18 +150,18 @@
 ### 本地直接使用
 
 1. 下载或克隆仓库。
-2. 打开 `index.html`。只想查看界面时可直接双击；正式使用推荐通过线上地址或本地静态服务器访问，直接双击打开时，部分登录或云端功能可能受浏览器限制。
+2. 打开 `index.html`，并确保 `css/`、`js/`、`vendor/` 与它同级。只想查看界面时可直接双击；正式使用推荐通过线上地址或本地静态服务器访问，直接双击打开时，部分登录或云端功能可能受浏览器限制。
 3. Excel 导入、导出在本地完成，不依赖网络。
 
 > `file://` 下登录与云端同步可能受浏览器安全策略限制；需要登录时，用本地静态服务器打开，例如 `python3 -m http.server 8080`，再访问 `http://localhost:8080/`。
 
 ### 部署到 GitHub Pages
 
-1. 将 `index.html`、`favicon.svg`、`vendor/`、`assets/` 放在仓库根目录同一层级。
+1. 将 `index.html`、`css/`、`js/`、`favicon.svg`、`vendor/`、`assets/` 放在仓库根目录同一层级。
 2. 进入仓库 **Settings → Pages**，Source 选择 `Deploy from a branch`，分支选 `main`，目录选 `/ (root)`。
 3. 保存后等待构建，访问 `https://<用户名>.github.io/<仓库名>/`。
 
-仓库使用项目型子路径，因此代码内全部采用相对路径（`./vendor/...`、`./favicon.svg`、`./assets/...`），不要改成以 `/` 开头的绝对路径。
+仓库使用项目型子路径，因此代码内全部采用相对路径（`./css/...`、`./js/...`、`./vendor/...`、`./favicon.svg`、`./assets/...`），不要改成以 `/` 开头的绝对路径。
 
 ### 部署到 Cloudflare Pages
 
@@ -154,8 +169,8 @@
 
 ### 更新版本
 
-1. 修改 `index.html`。
-2. 需要留档时复制一份为 `数据库vX.XXX.html`。
+1. 修改 `index.html`，或 `css/app.css` / `js/*` 中对应的模块；同步把 `index.html` 里 `./css/...`、`./js/...`、`./vendor/...` 的 `?v=` 查询参数改成新版本号，避免浏览器继续用旧缓存。
+2. 需要留档时生成一份单文件快照 `数据库vX.XXX.html`：把当前样式与脚本内联回去，保留独立回滚能力。
 3. 提交并推送，GitHub Pages 或 Cloudflare Pages 会自动发布。
 
 项目无构建产物，也没有依赖安装步骤。
