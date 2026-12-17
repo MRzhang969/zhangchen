@@ -1,0 +1,471 @@
+/* ===== 登录 / 资料 / 云同步界面逻辑 ===== */
+(function(){
+  var $ = function(id){ return document.getElementById(id); };
+
+  var maskLogin = $("mtMaskLogin"), maskProfile = $("mtMaskProfile"), maskPwd = $("mtMaskPwd");
+  var loginErr = $("mtLoginErr");
+  var avatar = $("mtAvatar"), dot = $("mtDot");
+  var dd = $("mtDd");
+  var busy = false;
+
+  function toast(msg, isErr){
+    /* 统一走全站提示（.mc-tip，顶部居中）：不再维护第二套胶囊样式 */
+    if (window.mtToast) { window.mtToast(msg, isErr); return; }
+  }
+  window.mtToast = toast;
+
+  /* 动画状态锁：同一时间只放行一次开 / 关动画，避免快速连点把类名状态打乱 */
+  var animLock = false, ANIM_MS = 220;
+  function openMask(m){
+    if (!m || animLock) return;
+    m.classList.remove("closing");
+    m.classList.add("open");
+  }
+  /* 关闭：与登录成功共用同一套原地缩放退场；done 在该弹窗动画结束后执行 */
+  function closeMask(m, done){
+    if (!m || animLock) return;
+    if (!m.classList.contains("open") && !m.classList.contains("closing")) return;
+    animLock = true;
+    m.classList.add("closing");
+    m.classList.remove("open");
+    setTimeout(function(){
+      m.classList.remove("closing");
+      animLock = false;
+      if (typeof done === "function") done();
+    }, ANIM_MS);
+  }
+  /* 头像回弹：只在登录成功、弹窗淡出之后触发一次 */
+  function avatarPop(){
+    if (!avatar) return;
+    avatar.classList.remove("pop");
+    void avatar.offsetWidth;
+    avatar.classList.add("pop");
+    setTimeout(function(){ avatar.classList.remove("pop"); }, 460);
+  }
+  function err(el, msg){
+    if (!msg){ el.textContent = ""; el.classList.remove("on"); return; }
+    el.textContent = msg; el.classList.add("on");
+  }
+
+  maskLogin.addEventListener("click", function(e){ if (e.target === maskLogin) closeMask(maskLogin); });
+  maskProfile.addEventListener("click", function(e){ if (e.target === maskProfile) closeMask(maskProfile); });
+  maskPwd.addEventListener("click", function(e){ if (e.target === maskPwd) closeMask(maskPwd); });
+  $("mtLoginClose").onclick = function(){ closeMask(maskLogin); };
+  $("mtProfileClose").onclick = function(){ closeMask(maskProfile); };
+  $("mtPwdClose").onclick = function(){ closeMask(maskPwd); };
+
+  $("mtEmail").addEventListener("input", function(){ $("mtEmailBox").classList.remove("bad"); err(loginErr, ""); });
+  $("mtPassword").addEventListener("input", function(){ $("mtPwdBox").classList.remove("bad"); err(loginErr, ""); });
+  $("mtNick").addEventListener("input", function(){ $("mtNickBox").classList.remove("bad"); err($("mtNickErr"), ""); });
+  $("mtOldPwd").addEventListener("input", function(){ $("mtOldBox").classList.remove("bad"); err($("mtOldErr"), ""); });
+
+  /* ---------- 记住密码 ---------- */
+  var REM_KEY = "mt_remember_v1";
+  var REM_MS  = 7 * 24 * 60 * 60 * 1000;   /* 记住密码有效期：7 天 */
+  var remBox = $("mtRemember");
+  function remSave(email, pwd){
+    try{
+      localStorage.setItem(REM_KEY, JSON.stringify({
+        e: email,
+        p: btoa(encodeURIComponent(pwd)),
+        t: Date.now(),
+        exp: Date.now() + REM_MS
+      }));
+    }catch(e2){}
+  }
+  function remClear(){
+    try{ localStorage.removeItem(REM_KEY); }catch(e2){}
+  }
+  /* 读取时先校验时效：过 7 天、或旧版没写时效的记录，一律清掉不再回填 */
+  function remLoad(){
+    var raw = null;
+    try{ raw = localStorage.getItem(REM_KEY); }catch(e2){}
+    if (!raw){ remBox.checked = false; return; }
+    var o = null;
+    try{ o = JSON.parse(raw); }catch(e2){ o = null; }
+    var expired = true;
+    if (o && o.e && typeof o.exp === "number"){
+      expired = (Date.now() >= o.exp);
+    }
+    if (expired){ remClear(); remBox.checked = false; return; }
+    var pwd = "";
+    try{ pwd = decodeURIComponent(atob(o.p || "")); }catch(e2){ pwd = ""; }
+    /* 回填后按剩余时间续算，不自动延长 */
+    $("mtEmail").value = o.e;
+    $("mtPassword").value = pwd;
+    remBox.checked = true;
+  }
+  remBox.addEventListener("change", function(){
+    if (!remBox.checked){
+      remClear();
+      return;
+    }
+    /* 勾上时若已有内容，立刻存一份 */
+    var e0 = $("mtEmail").value.trim(), p0 = $("mtPassword").value.trim();
+    if (e0 && p0) remSave(e0, p0);
+  });
+
+  /* 打开登录面板：不再页面载入自动弹出，只在点右上角头像（或旧文字按钮）时唤起 */
+  function openLogin(){
+    err(loginErr, "");
+    $("mtEmailBox").classList.remove("bad");
+    $("mtPwdBox").classList.remove("bad");
+    remLoad();
+    openMask(maskLogin);
+    setTimeout(function(){
+      try{
+        /* 已记住密码时直接聚焦登录按钮，避免覆盖已填内容 */
+        if (remBox.checked) $("mtLoginSubmit").focus();
+        else $("mtEmail").focus();
+      }catch(e){}
+    }, 240);
+  }
+  $("mtLoginTrigger").onclick = openLogin;
+  window.mtOpenLogin = openLogin;
+
+  /* ---------- 下线：销毁会话 + 清空本机业务缓存 ----------
+     不写任何提示，表现与原生会话失效一致；
+     askLogin 为 true 时，刷新后自动唤起登录面板（点功能动作被拦下时用） */
+  function fullSignOut(opt){
+    opt = opt || {};
+    var draft = "";
+    var ta = document.getElementById("inputText");
+    if (ta) draft = ta.value;
+    var finished = false;
+    function done(){
+      if (finished) return;
+      finished = true;
+      mtLocalSweep();                    /* 业务缓存 + 会话键一并抹掉 */
+      try{
+        sessionStorage.clear();
+        if (draft) sessionStorage.setItem(MT_DRAFT_KEY, draft);
+        if (opt.askLogin) sessionStorage.setItem(MT_ASK_LOGIN_KEY, "1");
+      }catch(e){}
+      mtUid = null; mtEmail = ""; mtReady = false;
+      clearUI();
+      try{ location.reload(); }catch(e){}
+    }
+    if (mtClient && mtClient.auth){
+      try{ mtClient.auth.signOut().then(done, done); }catch(e){ done(); }
+      setTimeout(done, 1600);            /* 断网时不等服务端，直接本地清干净 */
+    } else done();
+  }
+  window.mtFullSignOut = fullSignOut;
+
+  /* ---------- 头像 ---------- */
+  function initial(name){
+    var a = Array.from(String(name || "").trim());
+    return a.length ? a[0] : "?";
+  }
+  function paintAvatar(){
+    avatar.textContent = initial(mtNickname);
+    avatar.title = mtUid ? mtNickname : "点击登录";
+  }
+
+  /* ---------- 登录 ---------- */
+  function friendly(msg){
+    var m = String(msg || "").toLowerCase();
+    if (m.indexOf("invalid login credentials") >= 0) return "邮箱或密码不正确";
+    if (m.indexOf("email not confirmed") >= 0) return "该邮箱尚未确认，请在后台标记为已验证";
+    if (m.indexOf("rate limit") >= 0) return "尝试过于频繁，请稍后再试";
+    if (m.indexOf("failed to fetch") >= 0 || m.indexOf("network") >= 0) return "网络异常，请稍后重试";
+    return msg || "登录失败，请重试";
+  }
+
+  $("mtLoginSubmit").onclick = function(){
+    if (busy) return;
+    err(loginErr, "");
+    var email = $("mtEmail").value.trim();
+    var pwd = $("mtPassword").value.trim();
+    var bad = false;
+    /* 逐项给文字提示，不再只抖动输入框 */
+    if (!email){
+      $("mtEmailBox").classList.add("bad"); bad = true;
+      err(loginErr, "请输入登录邮箱");
+    } else if (email.indexOf("@") < 0 || email.length < 5){
+      $("mtEmailBox").classList.add("bad"); bad = true;
+      err(loginErr, "邮箱格式不正确，请检查后重试");
+    }
+    if (!pwd){
+      $("mtPwdBox").classList.add("bad"); bad = true;
+      if (!email) err(loginErr, "请输入邮箱和密码");
+      else if (email.indexOf("@") >= 0) err(loginErr, "请输入登录密码");
+    }
+    if (bad) return;
+    if (!mtClient){ err(loginErr, "登录组件未就绪，请刷新页面重试"); return; }
+
+    busy = true;
+    var btn = $("mtLoginSubmit");
+    btn.disabled = true; btn.textContent = "登录中…";
+
+    mtClient.auth.signInWithPassword({ email: email, password: pwd }).then(function(res){
+      busy = false;
+      btn.disabled = false; btn.textContent = "登录";
+      if (res.error){
+        $("mtPwdBox").classList.add("bad");
+        err(loginErr, friendly(res.error.message));
+        return;
+      }
+      /* 登录成功：记录本次登录的失效时刻（登录日往后第 7 天 00:00） */
+      mtSetLoginExpire();
+      /* 登录成功：按勾选状态保存 / 清除凭据 */
+      if (remBox.checked) remSave(email, pwd); else remClear();
+      $("mtPassword").value = "";
+      /* 登录成功：与手动关闭共用同一套缩放退场，唯一区别是退场结束后头像回弹一次 */
+      closeMask(maskLogin, avatarPop);
+    }).catch(function(e){
+      busy = false;
+      btn.disabled = false; btn.textContent = "登录";
+      err(loginErr, friendly(e && e.message));
+    });
+  };
+
+  $("mtPassword").addEventListener("keydown", function(e){
+    if (e.key === "Enter") $("mtLoginSubmit").click();
+  });
+
+  /* ---------- 下拉 ---------- */
+  $("mtAvatarTrigger").onclick = function(e){
+    e.stopPropagation();
+    if (!mtUid){ dd.classList.remove("open"); openLogin(); return; }
+    dd.classList.toggle("open");
+  };
+  document.addEventListener("click", function(e){
+    if (!e.target.closest || !e.target.closest(".mt-user")) dd.classList.remove("open");
+  });
+
+  function setDdState(){
+    $("mtDdMail").textContent = mtEmail || "—";
+    var s = $("mtDdSync");
+    if (mtReady){ s.textContent = "数据已同步"; s.style.color = "#27ae60"; dot.className = "mt-dot on"; }
+    else if (mtUid){ s.textContent = "已登录（数据同步异常）"; s.style.color = "#d92b1e"; dot.className = "mt-dot on off"; }
+    else { s.textContent = "未登录"; s.style.color = ""; dot.className = "mt-dot"; }
+  }
+
+  /* ---------- 资料 / 改密 / 退出 ---------- */
+  document.querySelectorAll(".mt-dd-item").forEach(function(el){
+    el.onclick = function(){
+      var act = el.getAttribute("data-mt-act");
+      dd.classList.remove("open");
+
+      if (act === "profile"){
+        $("mtAcc").value = mtEmail || "—";
+        $("mtNick").value = mtNickname;
+        err($("mtNickErr"), ""); $("mtNickBox").classList.remove("bad");
+        openMask(maskProfile);
+      } else if (act === "pwd"){
+        $("mtOldPwd").value = $("mtNewPwd").value = $("mtCfPwd").value = "";
+        ["mtOldBox","mtNewBox","mtCfBox"].forEach(function(id){ $(id).classList.remove("bad"); });
+        ["mtOldErr","mtNewErr","mtCfErr","mtPwdErr"].forEach(function(id){ err($(id), ""); });
+        openMask(maskPwd);
+      } else if (act === "pull"){
+        if (!mtAuthGuard()) return;
+        localStorage.removeItem(MT_HYDRATED_KEY);
+        mtReady = false;
+        setDdState();
+        toast("正在同步数据…");
+    hydrate(mtUid).then(function(){ setDdState(); try { mtApplyAttPerm(); mtAttCfgPull(); } catch(e){} });
+      } else if (act === "logout"){
+        /* 退出登录：销毁会话并清空本机全部业务缓存，不弹任何提示 */
+        fullSignOut();
+      }
+    };
+  });
+
+  $("mtProfileSave").onclick = function(){
+    var v = $("mtNick").value.trim();
+    if (!v){ $("mtNickBox").classList.add("bad"); err($("mtNickErr"), "昵称不能为空"); return; }
+    if (!mtUid || !mtClient){ closeMask(maskProfile); return; }
+
+    var btn = $("mtProfileSave");
+    btn.disabled = true;
+    mtClient.from("profiles").upsert(
+      { id: mtUid, nickname: v, updated_at: new Date().toISOString() },
+      { onConflict: "id" }
+    ).then(function(res){
+      btn.disabled = false;
+      if (res.error){ toast("昵称保存失败：" + res.error.message, true); return; }
+      mtNickname = v;
+      paintAvatar();
+      toast("昵称已保存");
+      closeMask(maskProfile);
+    });
+  };
+
+  $("mtPwdSave").onclick = function(){
+    var bad = false;
+    var o = $("mtOldPwd").value.trim();
+    var n = $("mtNewPwd").value.trim();
+    var c = $("mtCfPwd").value;
+    if (!o){ $("mtOldBox").classList.add("bad"); err($("mtOldErr"), "原密码不能为空"); bad = true; }
+    if (n.length < 6){ $("mtNewBox").classList.add("bad"); err($("mtNewErr"), "新密码至少 6 位"); bad = true; }
+    if (!c || c !== n){ $("mtCfBox").classList.add("bad"); err($("mtCfErr"), "两次输入不一致"); bad = true; }
+    if (bad) return;
+    if (!mtClient || !mtEmail) return;
+    err($("mtPwdErr"), "");
+
+    var btn = $("mtPwdSave");
+    btn.disabled = true; btn.textContent = "保存中…";
+
+    /* 先用原密码重新认证，校验原密码是否正确 */
+    mtClient.auth.signInWithPassword({ email: mtEmail, password: o }).then(function(res){
+      if (res.error){
+        btn.disabled = false; btn.textContent = "保存";
+        $("mtOldBox").classList.add("bad");
+        err($("mtOldErr"), "原密码不正确");
+        return;
+      }
+      return mtClient.auth.updateUser({ password: n }).then(function(r2){
+        btn.disabled = false; btn.textContent = "保存";
+        if (r2.error){ err($("mtPwdErr"), "修改失败：" + r2.error.message); return; }
+        toast("密码已修改，下次请用新密码登录");
+        closeMask(maskPwd);
+      });
+    });
+  };
+
+  /* ---------- 云端拉取 / 首次迁移 ---------- */
+  function hydrate(uid){
+    if (localStorage.getItem(MT_HYDRATED_KEY) === uid){
+      mtReady = true;
+      setDdState();
+      return Promise.resolve();
+    }
+    return mtClient.from("mt_store").select("key,value").eq("user_id", uid).then(function(res){
+      if (res.error){
+        mtReady = false;
+        setDdState();
+        toast("数据读取失败：" + res.error.message, true);
+        return;
+      }
+      var rows = res.data || [];
+      if (rows.length){
+        rows.forEach(function(r){
+          if (MT_SYNC_KEYS.indexOf(r.key) < 0) return;
+          try { localStorage.setItem(r.key, JSON.stringify(r.value)); } catch(e){}
+        });
+        localStorage.setItem(MT_HYDRATED_KEY, uid);
+        mtReady = true;
+        toast("数据已同步");
+        setTimeout(function(){ location.reload(); }, 600);
+        return;
+      }
+      /* 云端为空：把本机数据整体迁上去 */
+      localStorage.setItem(MT_HYDRATED_KEY, uid);
+      mtReady = true;
+      setDdState();
+      var pushed = 0;
+      var chain = Promise.resolve();
+      MT_SYNC_KEYS.forEach(function(k){
+        var v = mtReadLocal(k);
+        if (v === null) return;
+        pushed++;
+        chain = chain.then(function(){ return mtCloudWrite(k, v); });
+      });
+      chain.then(function(){
+        if (pushed) toast("已同步 " + pushed + " 项配置");
+      });
+    });
+  }
+
+  /* ---------- 会话 ---------- */
+  function loadProfile(){
+    if (!mtUid || !mtClient) return;
+    mtClient.from("profiles").select("nickname").eq("id", mtUid).then(function(res){
+      if (res.error || !res.data || !res.data.length){
+        /* 没有资料行就补一条 */
+        mtClient.from("profiles").insert({ id: mtUid, nickname: "" }).then(function(){});
+        return;
+      }
+      var nick = String(res.data[0].nickname || "").trim();
+      mtNickname = nick || defaultNick();
+      paintAvatar();
+    });
+  }
+
+  function clearUI(){
+    mtUid = null; mtEmail = ""; mtReady = false;
+    $("mtLoginTrigger").style.display = "";
+    $("mtAvatarWrap").style.display = "none";
+    if (avatar){ avatar.textContent = "管"; avatar.title = "点击登录"; }
+    dd.classList.remove("open");
+    setDdState();
+    try { mtApplyAttPerm(); } catch(e){}
+    /* 下线后立即收起岗位栏与在编名单 */
+    try { if (window.AC && typeof AC.renderPostBar === "function") AC.renderPostBar(); } catch(e){}
+  }
+
+  var mtNickname = "管";
+  var mtEmail = "";
+
+  function defaultNick(){
+    var p = String(mtEmail || "").split("@")[0];
+    return p ? p.slice(0, 6) : "管";
+  }
+
+  function onAuth(session){
+    if (!session){ clearUI(); return; }
+    var same = (mtUid === session.user.id);
+    /* v1.178：换账号或首次进入都视为「未同步」，拉完云端才允许写回 */
+    if (!same) mtAttSynced = false;
+    mtUid = session.user.id;
+    try { if (window.AC && typeof AC.renderPostBar === "function") AC.renderPostBar(); } catch(e){}
+    mtEmail = session.user.email || "";
+    $("mtLoginTrigger").style.display = "none";
+    $("mtAvatarWrap").style.display = "block";
+    paintAvatar();
+    setDdState();
+    if (!same) loadProfile();
+    /* 恢复会话时同样要先拉考勤配置：以前这里只 hydrate 通用数据，
+       导致带着上次的本地旧配置直接进入工作状态 */
+    hydrate(mtUid).then(function(){
+      setDdState();
+      try { mtApplyAttPerm(); } catch(e){}
+      try { mtAttCfgPull(); } catch(e){}
+    });
+  }
+
+  /* 静默下线后是否需要把登录面板唤起来（只在下线由功能动作触发时才置位） */
+  function askLogin(){
+    try{
+      if (sessionStorage.getItem(MT_ASK_LOGIN_KEY) === "1"){
+        sessionStorage.removeItem(MT_ASK_LOGIN_KEY);
+        setTimeout(openLogin, 100);
+      }
+    }catch(e){}
+  }
+
+  /* 输入框草稿：上一次静默下线暂存在会话里，回填后立刻销毁 */
+  try{
+    var draftKeep = sessionStorage.getItem(MT_DRAFT_KEY);
+    if (draftKeep !== null){
+      var taKeep = document.getElementById("inputText");
+      if (taKeep) taKeep.value = draftKeep;
+      sessionStorage.removeItem(MT_DRAFT_KEY);
+    }
+  }catch(e){}
+
+  /* 启动 */
+  if (!mtInitClient()){
+    toast("登录组件加载失败，请刷新页面重试", true);
+    setDdState();
+    return;
+  }
+
+  mtClient.auth.getSession().then(function(res){
+    var s = res && res.data ? res.data.session : null;
+    if (!s){ setDdState(); askLogin(); return; }
+    /* 页面加载即校验时效：已失效直接静默下线，不弹任何提示 */
+    if (mtLoginExpired()){ fullSignOut({ askLogin: false }); return; }
+    onAuth(s);
+    askLogin();
+  }).catch(function(){ setDdState(); });
+
+  mtClient.auth.onAuthStateChange(function(event, session){
+    if (event === "SIGNED_OUT"){ clearUI(); return; }
+    if (!session) return;
+    if (!mtUid || mtUid !== session.user.id) onAuth(session);
+  });
+
+  window.mtGetNickname = function(){ return mtNickname; };
+})();
