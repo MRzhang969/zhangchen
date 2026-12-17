@@ -1,8 +1,8 @@
-# MINI TOOLKIT
+﻿# MINI TOOLKIT
 
 **巡查台账、快递月结、考勤结算**，收进一个纯前端页面。零构建、零 CDN，可离线或在内网使用。
 
-![version](https://img.shields.io/badge/version-v1.205-black)
+![version](https://img.shields.io/badge/version-v1.206-black)
 ![build](https://img.shields.io/badge/build-none-brightgreen)
 ![runtime](https://img.shields.io/badge/runtime-browser--only-black)
 ![offline](https://img.shields.io/badge/offline-ready-black)
