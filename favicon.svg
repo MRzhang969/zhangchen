@@ -1,6 +1,92 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="11 11 178 178" fill="none">
-  <g fill="#000000">
-    <path d="M 26.39,100.80 L 26.39,60.70 Q 26.39,57.50 29.16,55.90 L 97.23,16.60 Q 100.00,15.00 102.77,16.60 L 161.36,50.43 L 45.08,117.56 Q 43.28,118.60 43.28,120.68 L 43.28,127.66 Q 43.28,129.73 45.07,130.77 L 83.50,152.96 L 83.50,175.47 L 29.16,144.10 Q 26.39,142.50 26.39,139.30 L 26.39,111.40 L 125.38,54.25 Q 127.18,53.21 125.38,52.17 L 102.77,39.12 Q 100.00,37.52 97.23,39.12 L 46.05,68.67 Q 43.28,70.27 43.28,73.47 L 43.28,91.05 Z" />
-    <path d="M 83.50,109.94 Q 83.50,106.74 86.27,105.14 L 171.20,56.11 L 172.47,56.84 Q 173.61,57.50 173.61,58.81 L 173.61,94.90 L 156.72,104.65 L 156.72,89.21 Q 156.72,86.01 153.95,87.61 L 112.16,111.74 Q 109.39,113.34 109.39,116.54 L 109.39,153.86 Q 109.39,157.06 112.16,155.46 L 153.95,131.33 Q 156.72,129.73 156.72,126.53 L 156.72,114.85 L 173.61,105.10 L 173.61,139.30 Q 173.61,142.50 170.84,144.10 L 102.62,183.48 Q 100.00,185.00 97.38,183.48 L 92.50,180.67 L 92.50,143.40 Q 92.50,140.20 89.73,138.60 L 86.27,136.60 Q 83.50,135.00 83.50,131.80 Z" />
-  </g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <!-- Z 顶部横带渐变 -->
+    <linearGradient id="z-top" x1="63" y1="160" x2="245" y2="160" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FAFAFA"/>
+      <stop offset="68%" stop-color="#EBEBEB"/>
+      <stop offset="100%" stop-color="#D2D2D2"/>
+    </linearGradient>
+    <!-- Z 右上折叠角高光 -->
+    <linearGradient id="z-top-fold" x1="194" y1="187" x2="271" y2="160" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#F5F5F5"/>
+    </linearGradient>
+    <!-- Z 主斜带渐变 -->
+    <linearGradient id="z-diag" x1="233" y1="187" x2="103" y2="331" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F7F7F7"/>
+      <stop offset="55%" stop-color="#EEEEEE"/>
+      <stop offset="100%" stop-color="#DFDFDF"/>
+    </linearGradient>
+    <!-- Z 右下折角切块（上暗下亮） -->
+    <linearGradient id="z-tail-top" x1="242" y1="215" x2="255" y2="244" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#CCCCCC"/>
+      <stop offset="100%" stop-color="#DCDCDC"/>
+    </linearGradient>
+    <linearGradient id="z-tail-bot" x1="224" y1="252" x2="268" y2="242" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#EAEAEA"/>
+      <stop offset="100%" stop-color="#F7F7F7"/>
+    </linearGradient>
+    <!-- Z 左下折叠角高光 -->
+    <linearGradient id="z-bot-left" x1="64" y1="331" x2="142" y2="358" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#F2F2F2"/>
+    </linearGradient>
+    <!-- Z 底部横带渐变 -->
+    <linearGradient id="z-bot-bar" x1="92" y1="358" x2="225" y2="358" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#D8D8D8"/>
+      <stop offset="55%" stop-color="#EAEAEA"/>
+      <stop offset="100%" stop-color="#FFFFFF"/>
+    </linearGradient>
+    <!-- C 主斜带与上半弧 -->
+    <linearGradient id="c-main" x1="200" y1="340" x2="380" y2="200" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="75%" stop-color="#FAFAFA"/>
+      <stop offset="100%" stop-color="#F0F0F0"/>
+    </linearGradient>
+    <!-- C 右上折叠尖端 -->
+    <linearGradient id="c-top-right" x1="365" y1="220" x2="447" y2="228" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E2E2E2"/>
+      <stop offset="100%" stop-color="#F6F6F6"/>
+    </linearGradient>
+    <!-- C 下臂三面折叠光影 -->
+    <linearGradient id="c-low-left" x1="286" y1="332" x2="335" y2="345" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#CCCCCC"/>
+      <stop offset="100%" stop-color="#DCDCDC"/>
+    </linearGradient>
+    <linearGradient id="c-low-main" x1="315" y1="345" x2="410" y2="365" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#E6E6E6"/>
+      <stop offset="60%" stop-color="#F5F5F5"/>
+      <stop offset="100%" stop-color="#FFFFFF"/>
+    </linearGradient>
+    <linearGradient id="c-low-right" x1="395" y1="335" x2="447" y2="344" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#DFDFDF"/>
+      <stop offset="100%" stop-color="#F5F5F5"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 纯黑圆角底框 -->
+  <rect x="0" y="0" width="512" height="512" rx="112" fill="#0B0B0B"/>
+
+  <!-- 1. Z 顶部横带 -->
+  <path d="M 111,134 L 245,134 L 194,187 L 63,187 Z" fill="url(#z-top)"/>
+  <!-- 2. Z 右上折叠角 -->
+  <path d="M 245,134 L 271,187 L 194,187 Z" fill="url(#z-top-fold)"/>
+  <!-- 3. Z 主斜带 -->
+  <path d="M 194,187 L 271,187 L 142,331 L 64,331 Z" fill="url(#z-diag)"/>
+  <!-- 4. Z 悬空折角切块 -->
+  <path d="M 252,208 L 266,223 L 222,258 L 213,249 Z" fill="url(#z-tail-top)"/>
+  <path d="M 266,223 L 271.5,229 Q 273.5,231.5 271.5,234 L 236,273 L 222,258 Z" fill="url(#z-tail-bot)"/>
+  <!-- 5. Z 左下折叠角 -->
+  <path d="M 64,331 L 142,331 L 92,381 Z" fill="url(#z-bot-left)"/>
+  <!-- 6. Z 底部横带 -->
+  <path d="M 142,331 L 205,331 L 227,376 Q 223,381 216,381 L 92,381 Z" fill="url(#z-bot-bar)"/>
+
+  <!-- 7. C 主斜带与上半弧 -->
+  <path d="M 162,381 L 216,381 Q 225,381 231,374 L 350,247 Q 361,239 374,240 L 403,189 Q 399,188 394,188 L 338,188 Q 328,188 321,196 L 200,331 L 162,381 Z" fill="url(#c-main)"/>
+  <!-- 8. C 右上折叠尖端 -->
+  <path d="M 403,189 Q 408,190 412,194 L 447,226 L 410,264 L 396,250 Q 386,241 374,240 Z" fill="url(#c-top-right)"/>
+  <!-- 9. C 下臂三面折纸 -->
+  <path d="M 323,292 L 335,306 L 315,364 L 286,332 Z" fill="url(#c-low-left)"/>
+  <path d="M 335,306 L 347,320 Q 363,332 382,327 L 405,379 Q 401,381 395,381 L 338,381 Q 329,381 323,374 L 315,364 Z" fill="url(#c-low-main)"/>
+  <path d="M 382,327 Q 388,325 393,321 L 410,305 L 447,344 L 414,375 Q 410,378 405,379 Z" fill="url(#c-low-right)"/>
 </svg>
