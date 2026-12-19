@@ -59,6 +59,57 @@
   $("mtNick").addEventListener("input", function(){ $("mtNickBox").classList.remove("bad"); err($("mtNickErr"), ""); });
   $("mtOldPwd").addEventListener("input", function(){ $("mtOldBox").classList.remove("bad"); err($("mtOldErr"), ""); });
 
+  /* ---------- 密码显隐：所有带 data-eye 的小眼睛统一绑定 ---------- */
+  Array.prototype.forEach.call(document.querySelectorAll(".mt-eye[data-eye]"), function(btn){
+    var input = $(btn.getAttribute("data-eye"));
+    if (!input) return;
+    btn.addEventListener("click", function(){
+      var show = input.type === "password";
+      input.type = show ? "text" : "password";
+      btn.setAttribute("aria-pressed", show ? "true" : "false");
+      btn.setAttribute("aria-label", show ? "隐藏密码" : "显示密码");
+      input.focus();
+    });
+  });
+
+  /* ---------- 新密码规则：至少 8 位 + 含字母 + 含特殊符号 ---------- */
+  /* 未全部满足：强度条与提示为红、保存按钮禁用；全部满足：转黑、按钮放开 */
+  function pwdRules(v){
+    return {
+      len:    v.length >= 8,
+      letter: /[A-Za-z]/.test(v),
+      symbol: /[^A-Za-z0-9\s]/.test(v)
+    };
+  }
+  function renderPwdRules(){
+    var v = $("mtNewPwd").value;
+    var c = pwdRules(v);
+    var pass = c.len && c.letter && c.symbol;
+    var n = (c.len ? 1 : 0) + (c.letter ? 1 : 0) + (c.symbol ? 1 : 0);
+
+    ["len", "letter", "symbol"].forEach(function(k){
+      var li = document.querySelector('#mtRules li[data-rule="' + k + '"]');
+      if (li) li.classList.toggle("ok", c[k]);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll("#mtPwr .mt-pwr-bars i"), function(bar, i){
+      bar.classList.toggle("on", v.length > 0 && i < n);
+    });
+    $("mtPwr").classList.toggle("ok", v.length > 0 && pass);
+    $("mtPwrTxt").textContent = (v.length > 0 && pass) ? "已达标" : "未达标";
+
+    var btn = $("mtPwdSave");
+    btn.disabled = !pass;
+    if (pass){ $("mtNewBox").classList.remove("bad"); err($("mtNewErr"), ""); }
+    return pass;
+  }
+  $("mtNewPwd").addEventListener("input", function(){
+    $("mtNewBox").classList.remove("bad");
+    err($("mtNewErr"), "");
+    renderPwdRules();
+  });
+  $("mtCfPwd").addEventListener("input", function(){ $("mtCfBox").classList.remove("bad"); err($("mtCfErr"), ""); });
+  renderPwdRules();   /* 初始空值：规则全灰、保存按钮禁用 */
+
   /* ---------- 记住密码 ---------- */
   var REM_KEY = "mt_remember_v1";
   var REM_MS  = 7 * 24 * 60 * 60 * 1000;   /* 记住密码有效期：7 天 */
@@ -110,6 +161,13 @@
     err(loginErr, "");
     $("mtEmailBox").classList.remove("bad");
     $("mtPwdBox").classList.remove("bad");
+    /* 每次打开都回到掩码态，不在界面上留明文 */
+    var lfEye = document.querySelector('.mt-eye[data-eye="mtPassword"]');
+    if (lfEye){
+      $("mtPassword").type = "password";
+      lfEye.setAttribute("aria-pressed", "false");
+      lfEye.setAttribute("aria-label", "显示密码");
+    }
     remLoad();
     openMask(maskLogin);
     setTimeout(function(){
@@ -211,6 +269,13 @@
       /* 登录成功：按勾选状态保存 / 清除凭据 */
       if (remBox.checked) remSave(email, pwd); else remClear();
       $("mtPassword").value = "";
+      /* 登录成功：密码框回到隐藏态，避免下次打开仍是明文 */
+      var lfEye = document.querySelector('.mt-eye[data-eye="mtPassword"]');
+      if (lfEye){
+        $("mtPassword").type = "password";
+        lfEye.setAttribute("aria-pressed", "false");
+        lfEye.setAttribute("aria-label", "显示密码");
+      }
       /* 登录成功：与手动关闭共用同一套缩放退场，唯一区别是退场结束后头像回弹一次 */
       closeMask(maskLogin, avatarPop);
     }).catch(function(e){
@@ -257,6 +322,14 @@
         $("mtOldPwd").value = $("mtNewPwd").value = $("mtCfPwd").value = "";
         ["mtOldBox","mtNewBox","mtCfBox"].forEach(function(id){ $(id).classList.remove("bad"); });
         ["mtOldErr","mtNewErr","mtCfErr","mtPwdErr"].forEach(function(id){ err($(id), ""); });
+        /* 三个密码框回到隐藏态，规则与按钮回到未达标 */
+        Array.prototype.forEach.call(maskPwd.querySelectorAll(".mt-eye[data-eye]"), function(b){
+          var inp = $(b.getAttribute("data-eye"));
+          if (inp) inp.type = "password";
+          b.setAttribute("aria-pressed", "false");
+          b.setAttribute("aria-label", "显示密码");
+        });
+        renderPwdRules();
         openMask(maskPwd);
       } else if (act === "pull"){
         if (!mtAuthGuard()) return;
@@ -298,7 +371,11 @@
     var n = $("mtNewPwd").value.trim();
     var c = $("mtCfPwd").value;
     if (!o){ $("mtOldBox").classList.add("bad"); err($("mtOldErr"), "原密码不能为空"); bad = true; }
-    if (n.length < 6){ $("mtNewBox").classList.add("bad"); err($("mtNewErr"), "新密码至少 6 位"); bad = true; }
+    if (!renderPwdRules()){
+      $("mtNewBox").classList.add("bad");
+      err($("mtNewErr"), "新密码需至少 8 位，并包含字母与特殊符号");
+      bad = true;
+    }
     if (!c || c !== n){ $("mtCfBox").classList.add("bad"); err($("mtCfErr"), "两次输入不一致"); bad = true; }
     if (bad) return;
     if (!mtClient || !mtEmail) return;

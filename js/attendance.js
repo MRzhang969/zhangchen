@@ -2911,7 +2911,15 @@ async function delRecord(key){
   }
   if (!(await mtConfirm({ title:"删除考勤记录", text:`确认删除 ${rec.name} ${rec.date} 这条考勤记录？`, ok:"删除", danger:true }))) return;
   recState(key).deleted = true;
-  recState(key).delInfo = { name:rec.name, date:rec.date, shift:rec.shiftName || "" };
+  const stPunch = state[key] || {};
+  let first = stPunch.punchFirst || "";
+  let last  = stPunch.punchLast || "";
+  if (rec.punches && rec.punches.length){
+    const ps = rec.punches.map(parseTs).sort((a,b)=>a-b);
+    if (!first) first = hms(ps[0]);
+    if (!last)  last = ps.length > 1 ? hms(ps[ps.length-1]) : "";
+  }
+  recState(key).delInfo = { name:rec.name, date:rec.date, shift:rec.shiftName || "", inTxt:first, outTxt:last };
   if (PATROL[rec.date] === rec.staffId){ delete PATROL[rec.date]; savePatrolStore(); }
   buildRecords(); render();
   pushLog(`删除考勤记录：${rec.name} ${rec.date}`);
@@ -2926,7 +2934,7 @@ function deletedList(){
     const date = idx>=0 ? k.slice(idx+1) : "";
     const staff = STAFF_LIST.find(x=>x.id===staffId);
     const info = state[k].delInfo || {};
-    return { key:k, staffId, date, name: info.name || (staff?staff.name:staffId), shift: info.shift || "" };
+    return { key:k, staffId, date, name: info.name || (staff?staff.name:staffId), shift: info.shift || "", inTxt: info.inTxt || "", outTxt: info.outTxt || "" };
   }).sort((a,b)=> a.date===b.date ? 0 : (a.date < b.date ? -1 : 1));
 }
 function openDelPanel(){
@@ -2938,13 +2946,16 @@ function renderDelList(){
   const box = document.getElementById("delList");
   if (!box) return;
   if (!list.length){ box.innerHTML = `<div class="log-empty">没有已删除的记录</div>`; return; }
-  box.innerHTML = list.map(r=>
-    `<div class="del-row">
+  box.innerHTML = list.map(r=>{
+    const punch = (!r.inTxt && !r.outTxt) ? "—" : `${r.inTxt || "—"} - ${r.outTxt || "—"}`;
+    return `<div class="del-row">
        <span class="del-date mono">${r.date}</span>
        <span class="del-name">${r.name}</span>
        <span class="del-shift">${r.shift || "-"}</span>
+       <span class="del-punch mono">${punch}</span>
        <button class="btn-mini" onclick="AC.restoreOne('${r.key}')">恢复</button>
-     </div>`).join("");
+     </div>`;
+  }).join("");
 }
 function restoreOne(key){
   if (!state[key] || !state[key].deleted) return;
@@ -2958,10 +2969,14 @@ function restoreOne(key){
 
 function restoreDeleted(){
   if (!mtAuthGuard()) return;
-  Object.keys(state).forEach(k=>{ if (state[k].deleted) state[k].deleted = false; });
+  const keys = Object.keys(state).filter(k=>state[k] && state[k].deleted);
+  if (!keys.length) return;
+  keys.forEach(k=>{ state[k].deleted = false; delete state[k].delInfo; });
   buildRecords(); render();
   pushLog("恢复全部已删除记录");
   toast("已恢复全部删除记录");
+  /* 全部恢复后列表必为空：直接关闭面板，避免残留旧行 */
+  if (deletedList().length) renderDelList(); else closeMask("delMask");
 }
 
 /* ================= 列设置 ================= */
@@ -3915,7 +3930,7 @@ function openOtModal(key){
     renderShiftPicker("ot", ot.shift || defaultShiftNameFor(ot.staffId));
 
   } else {
-    document.getElementById("otModalTitle").textContent = "手动新增加班";
+    document.getElementById("otModalTitle").textContent = "新增加班";
     if (filterId) sel.value = filterId;
     dateInput.value = dataMonthPrefix();     /* 只给到月份，日自己填 */
     document.getElementById("otStart").value = otStartTxt();
