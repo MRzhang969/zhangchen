@@ -1,4 +1,4 @@
-/* ===== MINI TOOLKIT v1.205 · 合并样式 =====
+﻿/* ===== MINI TOOLKIT v1.228 · 合并样式 =====
    顺序：基础/首页 → 登录/云同步 → 弹窗锁。
    注意：现有 57 个重复选择器依赖后置覆盖，请勿按模块重排。 */
 
@@ -9,12 +9,15 @@
         --min-black: #111111;
         --min-dark: #333333;
         --min-gray: #666666;
+        /* v1.228：--min-light 只留给装饰线、离线圆点这类非文字元素；
+           文字用的浅灰另立 --text-muted，对比度 4.54:1，过 WCAG AA（原来 #999 只有 2.85:1） */
         --min-light: #999999;
+        --text-muted: #767676;
         --min-line: #dddddd;
         --min-bg: #fafafa;
         --min-white: #ffffff;
         --min-tag: #f1f1f1;
-        --min-radius: 8px;   /* 旧变量，等同 --radius-md，兼容尚未迁移的组件 */
+        --min-radius: 8px;   /* 旧变量，固定 8px：紧凑组件（.btn-mini、.tag 等）沿用 */
         --accent-red: #d92b1e;
         --accent-red-dark: #b92318;
         /* 在线状态点：全站唯一保留的绿色，沿用大家熟悉的在线绿 */
@@ -57,9 +60,35 @@
         --lh-loose: 1.8;
 
         /* 圆角：三档，容器最大、输入次之、标签最小 */
-        --radius-lg: 16px;    /* 页面容器、卡片、弹窗 */
-        --radius-md: 8px;     /* 按钮、输入框、下拉 */
+        --radius-lg: 12px;    /* 浮层：弹窗、大卡片（v1.211 由 16 收到 12） */
+        --radius-md: 8px;     /* 控件：按钮、输入框、标签页、chip（维持 8，不再放大） */
         --radius-sm: 4px;     /* 标签、徽标、小色块 */
+        --radius-xs: 8px;     /* 紧凑按钮（高 ≤32px）、小方图标按钮 */
+
+        /* ===== 按钮档位（v1.224）：按语义分档，改尺寸只动这里 =====
+           高度一律显式写死，不再靠 padding + 行高「撑」出来——那种写法改一次字号
+           按钮就悄悄长高 1~2px，行内对齐、表格行高全跟着漂。
+           xs 26：筛选标签、部门选择这类微型选择器（不是常规操作按钮）
+           sm 28：表格 / 卡片内的行内小操作
+           (无后缀) 36：主操作，弹窗保存、确认、业务栏
+           lg 38：强调档，模块切换 Tab、首页 CTA、登录提交、日志展开
+           开关不在按钮体系内，单独 --switch-h，别混着用 */
+        --btn-h-xs: 26px;
+        --btn-h-sm: 28px;
+        --btn-h: 36px;
+        --btn-h-lg: 38px;
+        /* 横向内边距与高度分开配：小按钮共用大按钮的左右 18px 会被压成扁条 */
+        --btn-pad-x-xs: 8px;
+        --btn-pad-x-sm: 10px;
+        --btn-pad-x: 18px;
+        --btn-pad-x-lg: 20px;
+        /* 顶栏登录胶囊：32px 是导航栏专属档，不并入上面四档 */
+        --btn-h-nav: 32px;
+        /* 表单开关独立一档：移动优先，基础是触屏 26，桌面 768 以上收到 22 */
+        --switch-h: 22px;
+        --switch-h-touch: 26px;
+        /* 触屏档导航胶囊：32px 在触屏上偏矮，沿用原 36px，单独一档，不并进 --btn-h-nav */
+        --btn-h-nav-touch: 36px;
 
         /* 间距：4 的倍数，成阶梯 */
         --space-1: 4px;
@@ -657,6 +686,7 @@
     }
     .pl-line .pl-w-item { width: 140px; flex: 0 0 140px; }
     .pl-line .pl-grow { flex: 1 1 auto; }
+    /* 配置面板行内按钮：跟同一行的 36px 输入框对齐，所以不跟 --btn-h 走（触屏放大后会比输入框高半头） */
     .pl-line button { flex: 0 0 auto; height: 36px; padding: 0 14px; }
     .pl-actions {
         display: flex;
@@ -693,7 +723,20 @@
         margin-left: 4px;
     }
     .np-modal .np-pri {
+        /* v1.222：数字框原来没吃到全局样式，是浏览器默认的 19px 裸框，
+           与同弹窗其它输入框（36px / 8px 圆角 / 14px 字）不一致 */
         max-width: 120px;
+        height: 36px;
+        box-sizing: border-box;
+        padding: 0 12px;
+        line-height: 1;
+        border: 1px solid var(--min-line);
+        border-radius: var(--radius-md);
+        background: var(--min-white);
+        font-size: var(--font-base);
+        outline: none;
+        box-shadow: var(--shadow-1);
+        transition: box-shadow var(--anim-fast) var(--ease-out), border-color var(--anim-fast) var(--ease-out);
     }
     .np-modal .np-actions {
         display: flex;
@@ -768,7 +811,14 @@
         margin: 16px 0;
     }
     .btn-mini {
-        padding: 5px 10px;
+        /* v1.224：原来靠 padding 5px 撑出约 29px，比 28 档多 1px，改字号就漂；
+           现在高度写死走 --btn-h-sm，横向走 --btn-pad-x-sm */
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        height: var(--btn-h-sm);
+        padding: 0 var(--btn-pad-x-sm);
+        box-sizing: border-box;
         font-size: var(--font-sm);
         border: 1px solid var(--min-line);
         border-radius: var(--min-radius);
@@ -1032,7 +1082,7 @@
         font-style: normal;
         font-size: var(--font-xs);
         font-weight: 400;
-        color: var(--min-light);
+        color: var(--text-muted);
         letter-spacing: 1px;
     }
     .doc-entry p {
@@ -1141,7 +1191,7 @@
         .doc-side-h {
             font-size: var(--font-xs);
             letter-spacing: 2px;
-            color: var(--min-light);
+            color: var(--text-muted);
             padding-bottom: var(--space-2);
             border-bottom: 1px solid var(--min-line);
         }
@@ -1238,7 +1288,7 @@
     }
     .log-date {
         font-size: var(--font-xs);
-        color: var(--min-light);
+        color: var(--text-muted);
         line-height: var(--lh-normal);
         white-space: nowrap;
     }
@@ -1321,7 +1371,7 @@
         gap: 8px 20px;
         justify-content: space-between;
         font-size: var(--font-xs);
-        color: var(--min-light);
+        color: var(--text-muted);
         letter-spacing: 1px;
     }
 
@@ -1426,8 +1476,8 @@
 }
 .ts-left{display:flex;gap:var(--space-2);flex-wrap:wrap;}
 .tool-tab{
-    min-height:40px;
-    padding:8px 18px;
+    min-height:var(--btn-h-lg);   /* 强调档：比页面内 36 的业务按钮高 2px，层级差保留 */
+    padding:7px var(--btn-pad-x-lg);
     font-size:var(--font-base);font-weight:600;letter-spacing:1px;
     border:1px solid var(--min-line);border-radius:var(--radius-md);
     background:var(--min-white);color:var(--min-dark);
@@ -1444,11 +1494,29 @@
     transition:color var(--anim-fast) var(--ease-out),border-color var(--anim-fast) var(--ease-out);
 }
 .ts-doc:hover{color:var(--min-black);border-color:var(--min-black);}
-.ts-note{font-size:var(--font-xs);letter-spacing:1px;color:var(--min-light);}
+.ts-note{font-size:var(--font-xs);letter-spacing:1px;color:var(--text-muted);}
 #pane-archive[hidden],#tool-express[hidden],#tool-attendance[hidden],#doc-archive[hidden],#doc-express[hidden],#doc-attendance[hidden]{display:none!important;}
 @media (max-width:640px){
     .tool-switch{margin-bottom:var(--space-2);}
     .tool-tab{padding:8px 14px;font-size:var(--font-sm);letter-spacing:1px;}
+}
+
+/* ===== v1.213 业务主操作按钮统一 36px =====
+   三套工具「工具内部」的操作行对齐同一基准：巡查台账识别/导出/导入/配置/清空、
+   快递月结开始识别匹配/配置、考勤结算开始解析/配置/新建岗位。
+   顶部模块切换 Tab 单独 38px，岗位与人名 chip、btn-mini、弹窗按钮都不在这里管。 */
+#pane-archive .btn-group > button,
+#tool-express .action-bar > button,
+#tool-attendance .upload-actions > button,
+#tool-attendance .btn-group.foot-bar > button{
+    height:var(--btn-h);
+    min-height:var(--btn-h);
+    box-sizing:border-box;
+    padding-top:0;
+    padding-bottom:0;
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
 }
 
 /* ===== 快递月结：作用域限定在 #tool-express 内 =====
@@ -1474,7 +1542,8 @@
     border-color:var(--min-black);box-shadow:var(--shadow-2);
 }
 #tool-express button:active{transform:translateY(1px);box-shadow:var(--shadow-1);}
-#tool-express button.btn-mini{padding:5px 10px;font-size:var(--font-sm);letter-spacing:1px;}
+#tool-express button.btn-mini{padding:0 var(--btn-pad-x-sm);font-size:var(--font-sm);letter-spacing:1px;}
+#tool-express button.btn-mini{border-radius:var(--radius-xs);}   /* v1.211 紧凑按钮：高约 30px，圆角锁 8 */
 /* 配色变体：必须保留。上面的 #tool-express button 是「ID + 元素」选择器，权重高于全局 button.primary，
    若不在此声明，主按钮会被基按钮的白底样式盖掉。 */
 #tool-express button.primary{background:var(--min-black);color:var(--min-white);border-color:var(--min-black);}
@@ -1642,7 +1711,7 @@
 /* 人员映射新增行的部门下拉：尺寸与同一行输入框对齐 */
 #tool-express .set-body .dp-wrap.pick-manual-new{flex:1 1 0;min-width:200px;max-width:100%;}
 #tool-express .set-body .dp-wrap.pick-manual-new .dp-btn{
-    min-height:36px;padding:4px 10px;
+    min-height:var(--btn-h);padding:4px var(--btn-pad-x-sm);
     font-size:var(--font-base);font-weight:400;letter-spacing:normal;line-height:var(--lh-tight);
     color:var(--min-dark);border-radius:var(--radius-md);
     box-shadow:var(--shadow-1);
@@ -1674,14 +1743,14 @@
 /* 自定义下拉（dp-*）：模块独有的浮层组件 */
 #tool-express .dp-wrap{position:relative;min-width:150px;}
 #tool-express .dp-btn{
-    width:100%;min-height:26px;padding:4px 8px;font-size:var(--font-sm);line-height:var(--lh-tight);
-    text-align:left;border-radius:var(--radius-md);border:1px solid var(--min-line);
+    width:100%;min-height:var(--btn-h-xs);padding:2px var(--btn-pad-x-xs);font-size:var(--font-sm);line-height:var(--lh-tight);
+    text-align:left;border-radius:var(--radius-xs);border:1px solid var(--min-line);
     background:var(--min-white);cursor:pointer;
     display:flex;align-items:center;justify-content:space-between;gap:var(--space-1);
 }
 #tool-express .dp-btn:hover{border-color:var(--min-gray);}
-#tool-express .dp-ph{color:var(--min-light);}
-#tool-express .dp-arrow{color:var(--min-light);font-size:var(--font-xs);flex:0 0 auto;}
+#tool-express .dp-ph{color:var(--text-muted);}
+#tool-express .dp-arrow{color:var(--text-muted);font-size:var(--font-xs);flex:0 0 auto;}
 #tool-express .dp-panel{
     position:fixed;z-index:var(--z-pop-dep);background:var(--min-white);border:1px solid var(--min-line);
     border-radius:var(--radius-md);box-shadow:var(--shadow-2);padding:var(--space-2);box-sizing:border-box;
@@ -1699,8 +1768,8 @@
 #tool-express .dp-item:hover{background:var(--min-tag);}
 #tool-express .dp-item.active{background:var(--min-line);}
 #tool-express .dp-name{font-size:var(--font-sm);color:var(--min-dark);line-height:var(--lh-tight);}
-#tool-express .dp-empty{padding:var(--space-2) 8px;font-size:var(--font-sm);color:var(--min-light);}#tool-express .op-btn{
-    padding:4px 10px;font-size:var(--font-sm);border-radius:var(--radius-md);
+#tool-express .dp-empty{padding:var(--space-2) 8px;font-size:var(--font-sm);color:var(--text-muted);}#tool-express .op-btn{
+    padding:4px 10px;font-size:var(--font-sm);border-radius:var(--radius-xs);
     border:1px solid var(--min-line);background:var(--min-tag);cursor:pointer;font-weight:600;
 }
 #tool-express .op-btn:hover{background:var(--min-black);color:var(--min-white);}
@@ -1777,8 +1846,8 @@
         /* 优先用 JS 量出的真实可视高度：100vh 在部分浏览器与内嵌窗口里
            会把工具栏、地址栏那段算进去，页面因此被往下推，看着不在正中间 */
         min-height:calc(var(--vh100, 100vh) - 54px);
-        background-image:radial-gradient(#dcdcdc 1px,transparent 1.4px);
-        background-size:20px 20px;background-position:0 0;
+        background-image:radial-gradient(#e0e0e0 1px,transparent 1.4px);
+        background-size:22px 22px;background-position:0 0;
         display:grid;place-items:center;
         /* 底部多留 8vh：让 Hero 的视觉重心略高于几何中点，
            文字块上密下疏，纯几何居中看起来会往下坠 */
@@ -1794,8 +1863,6 @@
     .hm-hero{
         text-align:center;max-width:760px;
         margin:0 auto;
-        --in-y:10px;
-        animation:fadeUpIn .5s ease-out;
     }
     .hm-title{
         font-family:"PingFang SC","Microsoft Yahei","Helvetica Neue",system-ui,sans-serif;
@@ -1818,9 +1885,12 @@
     }
     .hm-cta{
         display:inline-flex;align-items:center;justify-content:center;
-        padding:12px 24px;background:var(--min-black);color:#fff;
+        /* 高度跟 lg 档走；左右 24px 是首页 CTA 独有的例外（比通用 20 更宽松），
+           只有这一个按钮用，故不进 --btn-pad-x-lg，避免别处误用 */
+        height:var(--btn-h-lg);padding:0 24px;box-sizing:border-box;
+        background:var(--min-black);color:#fff;
         font-size:var(--font-base);font-weight:600;letter-spacing:.02em;
-        text-decoration:none;border-radius:8px;
+        text-decoration:none;border-radius:var(--radius-md);
         transition:background .2s ease;
     }
     .hm-cta:hover{background:#333;}
@@ -1833,6 +1903,33 @@
     }
     .hm-cta-link:hover{border-bottom-color:var(--min-black);}
     .hm-cta-link:focus-visible{outline:2px solid var(--min-black);outline-offset:3px;}
+
+    /* 首页入场（v1.210）：标题逐字上浮 → 副标题 → 按钮接力，只在进站时播一次 */
+    .hm-title .ln{
+        display:block;overflow:hidden;
+        padding-bottom:.1em;margin-bottom:-.1em;
+    }
+    .hm-title .w{display:inline-block;}
+    .hm-hero.is-go .hm-title .w{
+        transform:translateY(112%);
+        animation:hmRise .75s var(--ease-out) var(--d,0ms) forwards;
+    }
+    .hm-hero.is-go .hm-lede{
+        opacity:0;
+        animation:hmFade .5s var(--ease-out) 1000ms forwards;
+    }
+    .hm-hero.is-go .hm-actions{
+        opacity:0;
+        animation:hmFade .5s var(--ease-out) 1560ms forwards;
+        pointer-events:none;   /* 还没显现时别让按钮被点 */
+    }
+    @keyframes hmRise{to{transform:translateY(0);}}
+    @keyframes hmFade{from{opacity:0;transform:translateY(8px);}to{opacity:1;transform:none;}}
+    .hm-cta{transition:background .2s ease,transform .35s var(--ease-out),box-shadow .35s var(--ease-out);}
+    .hm-cta:hover{background:#333;transform:translateY(-2px);box-shadow:0 10px 22px -12px rgba(17,17,17,.55);}
+    .hm-cta:active{transform:scale(.96);}
+    .hm-cta-link{transition:border-color .2s ease,transform .35s var(--ease-out);}
+    .hm-cta-link:hover{border-bottom-color:var(--min-black);transform:translateY(-1px);}
 
     @media (max-width:640px){
         .hm-page{padding:32px 0;align-items:center;}
@@ -1864,7 +1961,9 @@
     }
     @media (prefers-reduced-motion:reduce){
         .site-body,.container{animation:none !important;}
-        .hm-hero{animation:none !important;}
+        .hm-hero,.hm-hero.is-go .hm-title .w,.hm-hero.is-go .hm-lede,.hm-hero.is-go .hm-actions{animation:none !important;}
+        .hm-hero.is-go .hm-title .w{transform:none !important;}
+        .hm-hero.is-go .hm-lede,.hm-hero.is-go .hm-actions{opacity:1 !important;}
         .hm-cta,.hm-cta-link{transition:none !important;}
     }
 
@@ -1993,8 +2092,10 @@
     border-top: 1px solid var(--min-line);
 }
 /* 操作栏按钮与岗位模块芯片同尺寸：8px 18px / 13px / 36px 高 */
-#tool-attendance .upload-actions .btn-mini { min-height: 36px; padding: 8px 18px; font-size: var(--font-sm); font-weight: 600; letter-spacing: 1px; }
-#tool-attendance .lock-note { font-size: var(--font-xs); letter-spacing: 1px; color: var(--min-light); }
+/* v1.224：原来这里用 min-height 把基础类的 padding 撑高覆盖成 36，和基础类 28 打架；
+   改成与基础类同一套变量，主操作档直接 height: var(--btn-h) */
+#tool-attendance .upload-actions .btn-mini { height: var(--btn-h); min-height: var(--btn-h); padding: 0 var(--btn-pad-x); font-size: var(--font-sm); font-weight: 600; letter-spacing: 1px; }
+#tool-attendance .lock-note { font-size: var(--font-xs); letter-spacing: 1px; color: var(--text-muted); }
 /* 名单按钮 */
 #tool-attendance .roster-list { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 #tool-attendance .roster-chip {
@@ -2005,7 +2106,7 @@
         transition: background var(--anim-fast) var(--ease-out), color var(--anim-fast) var(--ease-out), border-color var(--anim-fast) var(--ease-out);
     }
 #tool-attendance .roster-chip.active { background: var(--min-black); color: var(--min-white); border-color: var(--min-black); }
-#tool-attendance .roster-note { padding-top: var(--space-3); font-size: var(--font-sm); color: var(--min-light); letter-spacing: 1px; }
+#tool-attendance .roster-note { padding-top: var(--space-3); font-size: var(--font-sm); color: var(--text-muted); letter-spacing: 1px; }
 /* ===== 页签 ===== */
 #tool-attendance .tab-bar { display: flex; gap: var(--space-2); margin: 0 0 var(--space-5); justify-content: space-between; align-items: center; flex-wrap: wrap; }
 /* 页签横向超出时只在横向滚动：锁死 overflow-y，避免出现一条竖向滚动条箭头 */
@@ -2022,7 +2123,7 @@
         white-space: nowrap;
     }
 #tool-attendance .tab-item.active { background: var(--min-black); color: var(--min-white); border-color: var(--min-black); }
-#tool-attendance .tab-item .cnt { font-size: var(--font-xs); color: var(--min-light); margin-left: var(--space-1); font-weight: 600; }
+#tool-attendance .tab-item .cnt { font-size: var(--font-xs); color: var(--text-muted); margin-left: var(--space-1); font-weight: 600; }
 #tool-attendance .tab-item.active .cnt { color: var(--min-white); }
 #tool-attendance .tabs-right { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; }
 /* 操作按钮文字不竖排换行：窄屏整体换行，单个按钮保持一行 */
@@ -2046,7 +2147,7 @@
 #tool-attendance .del-row { display: flex; align-items: center; gap: 18px; padding: 8px 4px; border-bottom: 1px solid var(--min-line); font-size: var(--font-sm); }
 #tool-attendance .del-row .del-date { color: var(--min-gray); font-size: var(--font-sm); width: 96px; flex: none; }
 #tool-attendance .del-row .del-name { flex: none; width: 72px; }
-#tool-attendance .del-row .del-shift { color: var(--min-light); font-size: var(--font-sm); flex: none; width: 52px; }
+#tool-attendance .del-row .del-shift { color: var(--text-muted); font-size: var(--font-sm); flex: none; width: 52px; }
 #tool-attendance .del-row .del-punch { flex: none; color: var(--min-dark); letter-spacing: .5px; font-variant-numeric: tabular-nums; }
 #tool-attendance .del-row button { margin-left: auto; }
 #tool-attendance .link-del:hover { background: #fdecec; color: var(--accent-red); box-shadow: none; }
@@ -2123,7 +2224,7 @@
 #tool-attendance .tag-am { background: var(--min-white); color: var(--min-dark); border: 1px solid var(--min-line); }
 #tool-attendance .tag-abnormal { background: var(--min-tag); color: var(--accent-red); }
 #tool-attendance .tag-danger { background: #c0392b; color: #fff; }
-#tool-attendance .lv-why { color: var(--min-light); font-size: var(--font-sm); letter-spacing: .5px; }
+#tool-attendance .lv-why { color: var(--text-muted); font-size: var(--font-sm); letter-spacing: .5px; }
 #tool-attendance .vac-left { color: var(--accent-red); }
 #tool-attendance .btn-mini.danger { background: var(--min-white); color: var(--min-dark); border-color: var(--min-line); }
 #tool-attendance .btn-mini.danger:hover { background: var(--min-black); color: var(--min-white); border-color: var(--min-black); }
@@ -2148,7 +2249,8 @@
 #tool-attendance button:active { transform: translateY(1px); box-shadow: var(--shadow-1); }
 #tool-attendance button.primary { background: var(--min-black); color: var(--min-white); border-color: var(--min-black); }
 #tool-attendance button.primary:hover { background: var(--min-dark); border-color: var(--min-dark); }
-#tool-attendance button.btn-mini { padding: 5px 10px; font-size: var(--font-sm); letter-spacing: 1px; }
+#tool-attendance button.btn-mini { padding: 0 var(--btn-pad-x-sm); font-size: var(--font-sm); letter-spacing: 1px; }
+#tool-attendance button.btn-mini { border-radius: var(--radius-xs); }
 #tool-attendance .ledger-table th,
 #tool-attendance .ledger-table td { height: 36px; padding: 0 6px; text-align: center; font-size: var(--font-sm); white-space: nowrap; }
 #tool-attendance .ledger-table td.merged { background: transparent; border-right: 1px solid var(--min-line); vertical-align: middle; }
@@ -2183,8 +2285,8 @@
 #tool-attendance .cell-in.num,
 #tool-attendance .cell-in.ctr,
 #tool-attendance .cell-in.mono { text-align: center; }
-#tool-attendance .cell-in::placeholder { color: #bbb; }
-#tool-attendance .rows-deleted { font-size: var(--font-sm); color: var(--min-light); margin-left: var(--space-3); }
+#tool-attendance .cell-in::placeholder { color: var(--text-muted); }
+#tool-attendance .rows-deleted { font-size: var(--font-sm); color: var(--text-muted); margin-left: var(--space-3); }
 #tool-attendance .rows-deleted b { color: var(--min-dark); }
 #tool-attendance .summary-row { display: flex; justify-content: flex-start; align-items: center; flex-wrap: wrap; gap: var(--space-5); padding-top: var(--space-4); font-size: var(--font-sm); color: var(--min-gray); letter-spacing: 1px; position: relative; }
 /* 已删除提示固定贴右侧，不影响左侧统计靠左对齐 */
@@ -2193,8 +2295,8 @@
 /* 日志 */
 #tool-attendance .log-list { display: flex; flex-direction: column; gap: var(--space-2); }
 #tool-attendance .log-item { font-size: var(--font-sm); color: var(--min-dark); display: flex; gap: var(--space-2); letter-spacing: 1px; padding-bottom: 0; margin-top: 0; line-height: var(--lh-normal); }
-#tool-attendance .log-item .time { color: var(--min-light); font-variant-numeric: tabular-nums; flex: none; min-width: 68px; }
-#tool-attendance .log-empty { font-size: var(--font-sm); color: var(--min-light); letter-spacing: 1px; }
+#tool-attendance .log-item .time { color: var(--text-muted); font-variant-numeric: tabular-nums; flex: none; min-width: 68px; }
+#tool-attendance .log-empty { font-size: var(--font-sm); color: var(--text-muted); letter-spacing: 1px; }
 /* ===== 弹窗 ===== */
 #tool-attendance .modal-mask {
         position: fixed; inset: 0; background: rgba(0,0,0,0.30);
@@ -2262,7 +2364,7 @@
 #tool-attendance .modal-row select:focus { box-shadow: 0 0 0 3px var(--ring); border-color: var(--min-dark); }
 #tool-attendance .modal-row input[type="number"],
 #tool-attendance .modal-row input[type="time"] { max-width: 170px; }
-#tool-attendance .modal-row .hint { font-size: var(--font-xs); color: var(--min-light); margin-top: 6px; line-height: var(--lh-normal); letter-spacing: 1px; }
+#tool-attendance .modal-row .hint { font-size: var(--font-xs); color: var(--text-muted); margin-top: 6px; line-height: var(--lh-normal); letter-spacing: 1px; }
 #tool-attendance .modal-row .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
 #tool-attendance .colset { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: 6px; }
 #tool-attendance .colset label { display: flex; align-items: center; gap: 6px; font-size: var(--font-sm); color: var(--min-dark);
@@ -2276,12 +2378,17 @@
 #tool-attendance .upload-actions > button,
 #tool-express .action-bar > button,
 #pane-archive .container > .btn-group > button {
-        min-height: 36px; padding: 8px 18px; font-size: var(--font-sm); font-weight: 600;
+        min-height: var(--btn-h); padding: 8px 18px; font-size: var(--font-sm); font-weight: 600;
         letter-spacing: 1px; border-radius: var(--radius-md);
 }
 /* v1.175 配置页按钮统一：三套工具的配置弹窗内按钮同高同内边距同字号
-   （.dp-btn 是伪装成按钮的下拉选择器，不参与） */
+   （.dp-btn 是伪装成按钮的下拉选择器，不参与）
+   v1.222：补上台账的新增板块 / 编辑记录 / 导入三个弹窗，之前漏了，
+   它们只吃基础样式，按钮是 70×42、14px，比其他配置弹窗大一圈 */
 #cfgMask .modal button:not(.dp-btn),
+#newPlateMask .modal button:not(.dp-btn),
+#editMask .modal button:not(.dp-btn),
+#importMask .modal button:not(.dp-btn),
 #modalSettings .set-modal button:not(.dp-btn),
 #previewMask .btn-group button:not(.dp-btn),
 #tool-attendance #cfgPanelMask button:not(.dp-btn),
@@ -2292,28 +2399,84 @@
 #tool-attendance #colMask .btn-group button:not(.dp-btn),
 #tool-attendance #otMask .btn-group button:not(.dp-btn),
 #tool-attendance #recMask .btn-group button:not(.dp-btn) {
-        height: 36px; padding: 0 18px; font-size: var(--font-sm); font-weight: 600;
+        height: var(--btn-h); padding: 0 var(--btn-pad-x); font-size: var(--font-sm); font-weight: 600;
         line-height: 1; letter-spacing: 1px; border-radius: var(--radius-md);
 }
-#tool-attendance .modal-hint { font-size: var(--font-sm); color: var(--min-light); margin-top: var(--space-2); letter-spacing: 1px; line-height: var(--lh-normal); }
+/* ===== v1.214 配置表格行内操作按钮回到紧凑档 =====
+   上面那条 36px 是给「面板级主操作」用的，之前把表格行内的编辑/删除也带上，
+   行高被撑到 49px（文字行只有 30px）。行内小动作单独一档 28px + 单元格上下 4px，
+   行高降到 37px，部门映射 / 人员映射 / 人员类型三张表一致。 */
+#modalSettings .set-modal .preview-table td button{
+        height: var(--btn-h-sm); min-height: var(--btn-h-sm); padding: 0 var(--btn-pad-x-sm);
+        font-size: var(--font-sm); font-weight: 600; line-height: 1; letter-spacing: 0;
+        border-radius: var(--radius-md);
+}
+#tool-express .preview-table td{padding: 4px 8px;}
+/* ===== v1.217 快递配置弹窗：子 Tab 与面板操作按钮同一规格 =====
+   之前子 Tab 是 37px/12.5px（padding 撑高），面板按钮是 36px/14px（固定高），
+   两者并排看着一大一小。这里把两者锁成同一套：36 高、14 字号、左右 16、圆角 8，
+   层级只靠「选中黑底 / 主次配色」区分，不再靠盒子大小。 */
+#tool-express .set-tabs .set-tab,
+#tool-express .set-pane .btn-group > button{
+        height: var(--btn-h); min-height: var(--btn-h); padding: 0 var(--btn-pad-x); box-sizing: border-box;
+        font-size: var(--font-sm); font-weight: 600; letter-spacing: 1px; line-height: 1;
+        border-radius: var(--radius-md);
+        display: inline-flex; align-items: center; justify-content: center;
+}
+/* ===== v1.218 台账配置：板块卡片内的增删按钮统一 28px 小档 =====
+   删除板块 / 行内删除、添加 原来是 36px 主按钮尺寸，在卡片里过大过重；
+   统一降到 28px（与快递配置表格行内操作同一档）。
+   行内「添加」不再用实心黑，黑底只留给「保存板块」这一个主操作；
+   删除类统一白底红字描边。 */
+#cfgMask .modal .cfg-acc-head button,
+#cfgMask .modal .pl-line button{
+        height: var(--btn-h-sm); min-height: var(--btn-h-sm); padding: 0 12px; box-sizing: border-box;
+        font-size: var(--font-sm); font-weight: 600; letter-spacing: 0; line-height: 1;
+        border-radius: var(--radius-md);
+        display: inline-flex; align-items: center; justify-content: center;
+}
+#cfgMask .modal .pl-line button.primary{
+        background: var(--min-white); color: var(--min-dark); border-color: var(--min-line);
+}
+#cfgMask .modal .pl-line button.primary:hover{
+        background: var(--min-tag); color: var(--min-black); border-color: var(--min-line);
+}
+/* v1.221 卡片内输入框字号统一 12.5（原来三个短框 14px、其余 12.5px 两套） */
+#cfgMask .modal .pl-inline input,
+#cfgMask .modal .pl-inline textarea{
+        font-size: var(--font-sm);
+}
+/* v1.220 卡片底部两个按钮同宽：以「收起」的 66px 为准，保存板块收到同宽（v1.222 跟随全局 36px 档收到 65px） */
+/* v1.222 卡片内「短框 + 按钮」同一行：按钮 28px 后输入框还是 36px，同行差 8px 明显错位，
+   把伴随按钮的行内输入框也降到 28px（独立成行的表单框仍是 36px，不在此列） */
+#cfgMask .modal .pl-line input{
+        height: var(--btn-h-sm); min-height: var(--btn-h-sm); padding: 0 10px; box-sizing: border-box;
+}
+#cfgMask .modal .pl-actions button{
+        height: var(--btn-h); min-height: var(--btn-h); width: 65px; min-width: 65px; padding: 0; box-sizing: border-box;
+        font-size: var(--font-sm); font-weight: 600; letter-spacing: 0; line-height: 1;
+        border-radius: var(--radius-md);
+        display: inline-flex; align-items: center; justify-content: center;
+}
+#tool-attendance .modal-hint { font-size: var(--font-sm); color: var(--text-muted); margin-top: var(--space-2); letter-spacing: 1px; line-height: var(--lh-normal); }
 #tool-attendance .exp-list { margin: var(--space-4) 0 var(--space-1); display: flex; flex-direction: column; gap: var(--space-2); max-height: 50vh; overflow-y: auto; }
 #tool-attendance .exp-row { display: flex; align-items: center; gap: var(--space-2); padding: 11px var(--space-3); border: 1px solid var(--min-line); border-radius: var(--radius-md); cursor: pointer;
         transition: border-color var(--anim-fast) var(--ease-out), background var(--anim-fast) var(--ease-out); }
 #tool-attendance .exp-row input { width: 15px; height: 15px; accent-color: #111; cursor: pointer; }
 #tool-attendance .exp-row span { flex: 1; font-size: var(--font-sm); letter-spacing: 1px; color: var(--min-dark); }
-#tool-attendance .exp-row em { color: var(--min-light); font-style: normal; font-size: var(--font-sm); letter-spacing: 1px; }
+#tool-attendance .exp-row em { color: var(--text-muted); font-style: normal; font-size: var(--font-sm); letter-spacing: 1px; }
 /* ===== 页面内配置区（折叠面板，交互对齐巡检台账） ===== */
 #tool-attendance .ac-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap; }
 #tool-attendance .ac-chips { display: flex; gap: var(--space-2); flex-wrap: wrap; }
 #tool-attendance .ac-switch { border: 1px solid var(--min-line); border-radius: var(--radius-md); background: var(--min-bg);
         padding: var(--space-3) var(--space-4) var(--space-3); margin-bottom: var(--space-3); }
-#tool-attendance .ac-switch-title { text-align: center; font-size: var(--font-xs); letter-spacing: 2px; color: var(--min-light); margin-bottom: var(--space-2); }
+#tool-attendance .ac-switch-title { text-align: center; font-size: var(--font-xs); letter-spacing: 2px; color: var(--text-muted); margin-bottom: var(--space-2); }
 #tool-attendance .ac-chip { padding: 8px 16px; border: 1px solid var(--min-line); border-radius: var(--radius-md); background: var(--min-white);
         font-size: var(--font-sm); letter-spacing: 1px; color: var(--min-gray);
         cursor: pointer; transition: background var(--anim-fast) var(--ease-out), border-color var(--anim-fast) var(--ease-out), color var(--anim-fast) var(--ease-out); }
 #tool-attendance .ac-chip.on { background: var(--min-black); border-color: var(--min-black); color: #fff; font-weight: 700; cursor: default; }
 #tool-attendance .post-bar { display: flex; gap: var(--space-2); flex-wrap: wrap; align-items: center; margin-top: var(--space-3); }
-#tool-attendance .post-bar .pb-lab { font-size: var(--font-sm); color: var(--min-light); letter-spacing: 1px; margin-right: 2px; }
+#tool-attendance .post-bar .pb-lab { font-size: var(--font-sm); color: var(--text-muted); letter-spacing: 1px; margin-right: 2px; }
 #tool-attendance .post-chip { padding: 8px 18px; border: 1px solid var(--min-line); border-radius: var(--radius-md); background: var(--min-white); color: var(--min-dark); font-size: var(--font-sm); cursor: pointer;
         transition: background var(--anim-fast) var(--ease-out), border-color var(--anim-fast) var(--ease-out), color var(--anim-fast) var(--ease-out); }
 #tool-attendance .post-chip.on { background: var(--min-black); border-color: var(--min-black); color: #fff; font-weight: 700; cursor: default; }
@@ -2327,19 +2490,19 @@
 #tool-attendance .ac-title { position: relative; padding-left: 13px; font-size: var(--font-base); font-weight: 700; letter-spacing: 1px; color: var(--min-black); }
 #tool-attendance .ac-title::before { content: ""; position: absolute; left: 0; top: 50%; transform: translateY(-50%);
         width: 5px; height: 5px; border-radius: 50%; background: var(--min-black); }
-#tool-attendance .ac-sub { font-size: var(--font-xs); color: var(--min-light); letter-spacing: 1px; margin-left: var(--space-2); font-weight: 400; }
+#tool-attendance .ac-sub { font-size: var(--font-xs); color: var(--text-muted); letter-spacing: 1px; margin-left: var(--space-2); font-weight: 400; }
 @media (max-width: 420px) {
   #tool-attendance .ac-title { display: block; }
   #tool-attendance .ac-sub { display: block; margin-left: 13px; margin-top: 2px; white-space: nowrap; }
 }
-#tool-attendance .ac-arrow { font-size: var(--font-sm); color: var(--min-light); transition: transform var(--anim-normal) var(--ease-out); }
+#tool-attendance .ac-arrow { font-size: var(--font-sm); color: var(--text-muted); transition: transform var(--anim-normal) var(--ease-out); }
 #tool-attendance .ac-item.open .ac-arrow { transform: rotate(180deg); }
 #tool-attendance .ac-panel { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--anim-slow) var(--ease-out); }
 #tool-attendance .ac-item.open .ac-panel { grid-template-rows: 1fr; }
 #tool-attendance .ac-panel-inner { overflow: hidden; min-height: 0; }
 #tool-attendance .ac-body { padding: var(--space-4); border-top: 1px dashed var(--min-line); }
-#tool-attendance .ac-uid { font-size: var(--font-xs); color: var(--min-light); letter-spacing: .5px; padding: var(--space-3) 2px 10px; word-break: break-all; }
-#tool-attendance .ac-sync { margin-left: 10px; color: var(--min-light); }
+#tool-attendance .ac-uid { font-size: var(--font-xs); color: var(--text-muted); letter-spacing: .5px; padding: var(--space-3) 2px 10px; word-break: break-all; }
+#tool-attendance .ac-sync { margin-left: 10px; color: var(--text-muted); }
 #tool-attendance .ac-sync.is-err { color: #d92b1e; }
 #tool-attendance .ac-row { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-3); flex-wrap: wrap; }
 #tool-attendance .ac-row > label { flex: 0 0 118px; font-size: var(--font-sm); letter-spacing: 1px; color: var(--min-dark); }
@@ -2353,7 +2516,7 @@
 #tool-attendance .ac-row input[type="number"] { max-width: 120px; flex-basis: 120px; }
 #tool-attendance .ac-row input.ro { background: var(--min-bg); color: var(--min-gray); }
 #tool-attendance .ac-row .ac-hint { flex: 1 1 100%; margin-left: 130px; margin-top: -4px;
-        font-size: var(--font-xs); color: var(--min-light); letter-spacing: 1px; line-height: var(--lh-normal); }
+        font-size: var(--font-xs); color: var(--text-muted); letter-spacing: 1px; line-height: var(--lh-normal); }
 #tool-attendance .ac-row.stretch input { flex: 1 1 420px; max-width: none; }
 /* ac-pair 内只有一行网格，row-gap 实际不生效；补 margin-top 让成对行与单行节奏统一 */
 #tool-attendance .ac-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3) var(--space-5); margin-top: var(--space-3); }
@@ -2375,16 +2538,16 @@
 #tool-attendance .ac-staff-head { display: flex; align-items: center; gap: var(--space-2); font-size: var(--font-sm); font-weight: 700;
         letter-spacing: 1px; color: var(--min-dark); }
 #tool-attendance .ac-staff-head::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--min-black); }
-#tool-attendance .ac-staff-num { font-size: var(--font-xs); font-weight: 400; color: var(--min-light); letter-spacing: 1px; }
+#tool-attendance .ac-staff-num { font-size: var(--font-xs); font-weight: 400; color: var(--text-muted); letter-spacing: 1px; }
 #tool-attendance .ac-staff-chips { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-2) 0 var(--space-3); min-height: 30px; }
 #tool-attendance .ac-staff-chip { display: inline-flex; align-items: center; padding: 4px 6px 4px 10px; border: 1px solid var(--min-line);
         border-radius: var(--radius-sm); background: var(--min-white); font-size: var(--font-sm); color: var(--min-dark); letter-spacing: 1px; }
-#tool-attendance .ac-staff-post { font-size: var(--font-xs); color: var(--min-light); letter-spacing: 1px; margin-left: 6px; }
-#tool-attendance .ac-staff-x { width: 16px; text-align: center; cursor: pointer; font-style: normal; color: var(--min-light);
+#tool-attendance .ac-staff-post { font-size: var(--font-xs); color: var(--text-muted); letter-spacing: 1px; margin-left: 6px; }
+#tool-attendance .ac-staff-x { width: 16px; text-align: center; cursor: pointer; font-style: normal; color: var(--text-muted);
         opacity: 0; transition: opacity .16s ease, color .16s ease; }
 #tool-attendance .ac-staff-chip:hover .ac-staff-x { opacity: 1; }
 #tool-attendance .ac-staff-x:hover { color: var(--accent-red); }
-#tool-attendance .ac-staff-empty { font-size: var(--font-sm); color: var(--min-light); }
+#tool-attendance .ac-staff-empty { font-size: var(--font-sm); color: var(--text-muted); }
 #tool-attendance .ac-staff-add { display: flex; gap: var(--space-2); align-items: center; }
 #tool-attendance .ac-staff-add input { flex: 0 1 330px; height: 36px; padding: 0 var(--space-3); border: 1px solid var(--min-line);
         border-radius: var(--radius-md); font: inherit; font-size: var(--font-base); background: var(--min-white); outline: none; }
@@ -2392,7 +2555,7 @@
 #tool-attendance .ac-staff-add input + input { flex: 0 1 180px; }
 #tool-attendance .ac-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2);
         margin-top: var(--space-4); padding-top: var(--space-3); border-top: 1px dashed var(--min-line); }
-#tool-attendance .ac-saved { font-size: var(--font-sm); color: var(--min-light); letter-spacing: 1px; opacity: 0; transition: opacity var(--anim-normal) var(--ease-out); }
+#tool-attendance .ac-saved { font-size: var(--font-sm); color: var(--text-muted); letter-spacing: 1px; opacity: 0; transition: opacity var(--anim-normal) var(--ease-out); }
 #tool-attendance .ac-saved.on { opacity: 1; }
 #tool-attendance .ac-confirm-tip { font-size: var(--font-base); color: var(--min-gray); line-height: var(--lh-loose); letter-spacing: 1px; margin: var(--space-1) 0 6px; }
 @media (prefers-reduced-motion: reduce) {
@@ -2406,9 +2569,9 @@
         padding: var(--space-3) var(--space-4); box-shadow: var(--shadow-1); margin-top: var(--space-3); }
 #tool-attendance .switch-row .txt { min-width: 0; }
 #tool-attendance .switch-row .txt .t { font-size: var(--font-base); font-weight: 700; letter-spacing: 1px; color: var(--min-black); }
-#tool-attendance .switch-row .txt .d { font-size: var(--font-xs); color: var(--min-light); margin-top: var(--space-1); line-height: var(--lh-normal); }
+#tool-attendance .switch-row .txt .d { font-size: var(--font-xs); color: var(--text-muted); margin-top: var(--space-1); line-height: var(--lh-normal); }
 #tool-attendance .switch {
-        position: relative; width: 46px; height: 26px; flex: none;
+        position: relative; width: 46px; height: var(--switch-h-touch); flex: none;
         background: var(--min-line); border-radius: 999px; cursor: pointer;
         transition: background var(--anim-normal) var(--ease-out);
     }
@@ -2421,7 +2584,7 @@
 #tool-attendance .switch.on::after { transform: translateX(20px); }
     /* 桌面端缩小一档；移动端保持 46×26 的可点面积 */
     @media (min-width: 768px) {
-        #tool-attendance .switch { width: 40px; height: 22px; }
+        #tool-attendance .switch { width: 40px; height: var(--switch-h); }
         #tool-attendance .switch::after { width: 16px; height: 16px; }
         #tool-attendance .switch.on::after { transform: translateX(18px); }
     }
@@ -2430,10 +2593,10 @@
 #tool-attendance .ac-subpanel.open { grid-template-rows: 1fr; }
 #tool-attendance .ac-subpanel-inner { overflow: hidden; min-height: 0; }
 #tool-attendance .ac-subpanel-body { padding-top: 0; }
-#tool-attendance .ac-sub-hint { margin-top: var(--space-2); font-size: var(--font-xs); color: var(--min-light);
+#tool-attendance .ac-sub-hint { margin-top: var(--space-2); font-size: var(--font-xs); color: var(--text-muted);
         letter-spacing: 1px; line-height: var(--lh-normal);
     }
-#tool-attendance .foot-note { margin-top: var(--space-5); font-size: var(--font-sm); color: var(--min-light); line-height: var(--lh-loose); letter-spacing: 1px; }
+#tool-attendance .foot-note { margin-top: var(--space-5); font-size: var(--font-sm); color: var(--text-muted); line-height: var(--lh-loose); letter-spacing: 1px; }
 @media (prefers-reduced-motion: reduce) {
 #tool-attendance .t-modal,
 #tool-attendance .modal-mask,
@@ -2486,7 +2649,7 @@
         font-size: var(--font-lg); font-weight: 700; letter-spacing: 2px; color: var(--min-black);
         display: flex; align-items: baseline; gap: var(--space-2);
     }
-#tool-attendance .doc-entry h3 i { font-style: normal; font-size: var(--font-xs); font-weight: 400; color: var(--min-light); letter-spacing: 1px; }
+#tool-attendance .doc-entry h3 i { font-style: normal; font-size: var(--font-xs); font-weight: 400; color: var(--text-muted); letter-spacing: 1px; }
 #tool-attendance .doc-entry p { margin-top: var(--space-2); font-size: var(--font-base); line-height: var(--lh-loose); color: var(--min-gray); }
 #tool-attendance .doc-entry ul { margin: var(--space-2) 0 0; padding: 0; list-style: none; font-size: var(--font-base); }
 #tool-attendance .doc-entry li { position: relative; padding-left: var(--space-4); margin-top: 7px; font-size: var(--font-base); line-height: var(--lh-loose); color: var(--min-gray); }
@@ -2516,7 +2679,7 @@
 #tool-attendance #view-log .log-item { grid-template-columns: 64px 18px 1fr; column-gap: var(--space-5); }
  
 }
-#tool-attendance .log-date { font-size: var(--font-xs); color: var(--min-light); line-height: var(--lh-tight); white-space: nowrap; }
+#tool-attendance .log-date { font-size: var(--font-xs); color: var(--text-muted); line-height: var(--lh-tight); white-space: nowrap; }
 #tool-attendance .log-date b { display: block; font-size: var(--font-sm); font-weight: 700; color: var(--min-black); }
 #tool-attendance .log-rail { position: relative; width: 1px; background: var(--min-line); justify-self: center; }
 #tool-attendance .log-rail::before { content: ""; position: absolute; top: 3px; left: 50%; transform: translateX(-50%); width: 7px; height: 7px; background: var(--min-black); border-radius: 50%; }
@@ -2536,18 +2699,42 @@
 .mc-title{margin:0 0 10px;font-size:var(--font-lg,17px);font-weight:700;letter-spacing:1px;color:#111;}
 .mc-body{margin:0;font-size:var(--font-base,14px);line-height:1.85;color:#333;white-space:pre-line;word-break:break-word;}
 .mc-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px;}
-.mc-btn{padding:9px 18px;border-radius:8px;border:1px solid #e2e2e2;background:#fff;color:#111;font-size:var(--font-base,14px);letter-spacing:1px;cursor:pointer;transition:background .16s ease,border-color .16s ease;}
+/* v1.222：确认弹窗按钮并入全站 36px 档（原 68×40 / 14px，与其它弹窗按钮差 4px 高、1.5px 字） */
+.mc-btn{height:var(--btn-h);box-sizing:border-box;padding:0 var(--btn-pad-x);display:inline-flex;align-items:center;justify-content:center;
+    border-radius:var(--radius-md);border:1px solid #e2e2e2;background:#fff;color:#111;font-size:var(--font-sm);line-height:1;letter-spacing:1px;
+    cursor:pointer;transition:background .16s ease,border-color .16s ease;}
 .mc-btn:hover{background:#f0f0f0;color:#111;border-color:#e2e2e2;}
 .mc-btn.solid{background:#111;border-color:#111;color:#fff;}
 .mc-btn.solid:hover{background:#000;}
 .mc-btn.solid.danger{background:#c00;border-color:#c00;}
 .mc-btn.solid.danger:hover{background:#a00;}
-.mc-tip{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));z-index:10095;max-width:calc(100vw - 32px);padding:10px 18px;border-radius:8px;background:rgba(17,17,17,.93);color:#fff;font-size:var(--font-sm,12.5px);letter-spacing:.5px;opacity:0;transform:translateX(-50%) translateY(8px);transition:opacity .22s ease,transform .22s ease;pointer-events:none;}
-.mc-tip.on{opacity:1;transform:translateX(-50%) translateY(0);}
-.mc-tip.is-err{background:rgba(217,43,30,.95);}
-.mc-tip-stack{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));z-index:10095;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;max-width:calc(100vw - 32px);pointer-events:none;}
-.mc-tip-stack .mc-tip{position:static;left:auto;bottom:auto;max-width:100%;transform:translateY(8px);}
-.mc-tip-stack .mc-tip.on{transform:translateY(0);}
+/* ===== 轻提示（v1.210：卡片件；等宽平铺，新的贴底、旧的往上顶，最多同屏 3 条） ===== */
+.mc-tip-stack{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(24px + env(safe-area-inset-bottom,0px));z-index:10095;display:flex;flex-direction:column;align-items:center;gap:6px;width:max-content;max-width:calc(100vw - 32px);pointer-events:none;}
+.mc-tip{position:relative;display:flex;align-items:center;gap:10px;min-height:46px;padding:11px 10px 11px 13px;border-radius:12px;background:var(--min-black,#111111);color:#fff;box-shadow:0 14px 30px -14px rgba(17,17,17,.45),0 2px 6px -2px rgba(17,17,17,.22);font-size:var(--font-base,14px);line-height:1.5;letter-spacing:.2px;font-weight:500;max-width:min(460px,calc(100vw - 32px));pointer-events:auto;cursor:default;opacity:0;transition:opacity .2s var(--ease-out),transform .3s var(--ease-out);touch-action:pan-y;user-select:none;-webkit-user-select:none;will-change:transform,opacity;}
+.mc-tip.out{opacity:0 !important;transition:opacity .18s linear;}
+.mc-tip.is-drag{transition:none;cursor:grabbing;}
+.mc-tip.is-err{background:#c4261b;box-shadow:0 14px 30px -14px rgba(196,38,27,.5),0 2px 6px -2px rgba(196,38,27,.28);}
+.mc-tip-ic{flex:none;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;background:#fff;color:#111111;}
+.mc-tip.is-err .mc-tip-ic{color:#c4261b;}
+.mc-tip-ic svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;}
+.mc-tip-ic svg path{stroke-dasharray:22;stroke-dashoffset:22;animation:mcTipDraw .38s var(--ease-out) .1s forwards;}
+.mc-tip.is-err .mc-tip-ic svg path{animation:none;stroke-dashoffset:0;}
+@keyframes mcTipDraw{to{stroke-dashoffset:0;}}
+.mc-tip-tx{flex:1;min-width:0;word-break:break-word;}
+.mc-tip-x{flex:none;width:24px;height:24px;padding:0;border:0;border-radius:6px;display:grid;place-items:center;background:none;color:rgba(255,255,255,.55);cursor:pointer;transition:background var(--anim-fast),color var(--anim-fast);}
+.mc-tip-x:hover{background:rgba(255,255,255,.14);color:#fff;}
+.mc-tip-x:focus-visible{outline:2px solid #fff;outline-offset:1px;}
+.mc-tip-x svg{width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;}
+.mc-tip-pb{position:absolute;left:13px;right:13px;bottom:5px;height:2px;border-radius:2px;overflow:hidden;background:rgba(255,255,255,.2);}
+.mc-tip-pb i{display:block;height:100%;border-radius:inherit;background:rgba(255,255,255,.9);transform-origin:0 50%;animation:mcTipPb linear forwards;}
+.mc-tip.is-err .mc-tip-pb i{background:#fff;}
+@keyframes mcTipPb{from{transform:scaleX(1);}to{transform:scaleX(0);}}
+.mc-tip.is-paused .mc-tip-pb i{animation-play-state:paused;}
+@media (prefers-reduced-motion:reduce){
+  .mc-tip{transition:opacity .12s linear;}
+  .mc-tip-ic svg path{animation:none;stroke-dashoffset:0;}
+  .mc-tip-pb{display:none;}
+}
 body.mc-lock{overflow:hidden;}
 
 /* ===== 样式块 2/3 ===== */
@@ -2561,7 +2748,8 @@ body.mc-lock{overflow:hidden;}
   .mt-avatar-wrap{animation:none !important}
   .mt-avatar.pop{animation:none !important}
 }
-.mt-login-btn{font-family:inherit;display:inline-flex;align-items:center;justify-content:center;height:32px;padding:0 16px;font-size:13px;line-height:1;font-weight:600;letter-spacing:1px;color:var(--min-white);background:var(--min-black);border:0;border-radius:999px;cursor:pointer;transition:background .18s ease}
+.mt-login-btn{/* 顶栏登录胶囊：走导航专属档 --btn-h-nav，比 lg 更矮更紧凑 */
+  font-family:inherit;display:inline-flex;align-items:center;justify-content:center;height:var(--btn-h-nav);padding:0 16px;font-size:13px;line-height:1;font-weight:600;letter-spacing:1px;color:var(--min-white);background:var(--min-black);border:0;border-radius:999px;cursor:pointer;transition:background .18s ease}
 .mt-login-btn:hover{background:var(--min-dark)}
 /* 头像：登录后从 display:none 变 block 时补一次淡入（动画挂在真正出现的元素上才会重播） */
 .mt-avatar-wrap{display:none;position:relative;animation:mtAvatarIn .36s cubic-bezier(.22,1,.36,1) both}
@@ -2587,7 +2775,7 @@ body.mc-lock{overflow:hidden;}
 .mt-dd.open{display:block}
 .mt-dd-head{padding:9px 10px 9px;border-bottom:1px solid var(--min-line);margin-bottom:5px}
 .mt-dd-mail{font-size:var(--font-sm);color:var(--min-gray);word-break:break-all;line-height:var(--lh-tight)}
-.mt-dd-sync{font-size:var(--font-xs);color:var(--min-light);margin-top:var(--space-1)}
+.mt-dd-sync{font-size:var(--font-xs);color:var(--text-muted);margin-top:var(--space-1)}
 .mt-dd-item{padding:9px 10px;font-size:var(--font-sm);color:var(--min-dark);cursor:pointer;border-radius:var(--radius-sm);transition:background var(--anim-fast) var(--ease-out)}
 .mt-dd-item:hover{background:var(--min-tag)}
 .mt-dd-out{color:var(--accent-red)}
@@ -2639,7 +2827,7 @@ body.mc-lock{overflow:hidden;}
   60%{transform:translateX(-5px)}80%{transform:translateX(4px)}100%{transform:translateX(0)}
 }
 .mt-input input{display:block;width:100%;border:0;outline:0;padding:var(--space-3) var(--space-4);font-size:var(--font-base);font-family:inherit;background:transparent;color:var(--min-black)}
-.mt-input input::placeholder{color:var(--min-light)}
+.mt-input input::placeholder{color:var(--text-muted)}
 .mt-input input[readonly]{color:var(--min-gray)}
 .mt-err{
   font-size:var(--font-sm);color:var(--accent-red);line-height:var(--lh-tight);
@@ -2668,7 +2856,7 @@ body.mc-lock{overflow:hidden;}
   accent-color:var(--min-black);cursor:pointer;
 }
 .mt-remember:hover{color:var(--min-dark)}
-.mt-btn{width:100%;margin-top:var(--space-1);padding:15px;border:0;border-radius:999px;background:var(--min-black);color:var(--min-white);font-size:var(--font-base);font-weight:600;letter-spacing:1.5px;cursor:pointer;font-family:inherit;transition:background var(--anim-fast) var(--ease-out),transform var(--anim-fast) var(--ease-out)}
+.mt-btn{width:100%;margin-top:var(--space-1);height:var(--btn-h-lg);padding:0 var(--btn-pad-x-lg);box-sizing:border-box;border:0;border-radius:999px;background:var(--min-black);color:var(--min-white);font-size:var(--font-base);font-weight:600;letter-spacing:1.5px;cursor:pointer;font-family:inherit;transition:background var(--anim-fast) var(--ease-out),transform var(--anim-fast) var(--ease-out)}
 .mt-btn:hover{background:var(--min-dark)}
 .mt-btn:active{transform:translateY(1px)}
 .mt-btn:disabled{background:#555;cursor:not-allowed}
@@ -2677,7 +2865,12 @@ body.mc-lock{overflow:hidden;}
 
 /* ===== 密码框小眼睛（v1.208：登录、修改密码共用） ===== */
 .mt-pwd{position:relative}
-.mt-pwd input{padding-right:46px;min-width:0;max-width:100%;height:36px;box-sizing:border-box;line-height:1.4;letter-spacing:.12em}
+/* v1.222：密码框原来被钉成 36px 高，比同排邮箱框（40px）矮 4px，看着一个扁一个高；
+   字距 .12em 也一直生效，显明文时字被撑开像"变宽"。现在高度跟邮箱框对齐，字距只在密码态生效。 */
+.mt-pwd input{padding-right:46px;min-width:0;max-width:100%;height:40px;box-sizing:border-box;line-height:1.4;letter-spacing:0}
+.mt-pwd input[type="password"]{letter-spacing:.12em}
+/* 占位提示「输入登录密码」不再跟着吃 .12em 字距，否则灰字被撑开显得间距偏大 */
+.mt-pwd input::placeholder{letter-spacing:0}
 /* 屏蔽浏览器原生密码可见性/清除按钮，避免与自定义眼睛占位冲突 */
 .mt-pwd input::-ms-reveal,
 .mt-pwd input::-ms-clear,
@@ -2689,7 +2882,7 @@ body.mc-lock{overflow:hidden;}
   display:grid;place-items:center;line-height:0;
   border:0;border-radius:8px;background:none;box-shadow:none;
   appearance:none;-webkit-appearance:none;
-  color:var(--min-light);cursor:pointer;
+  color:var(--text-muted);cursor:pointer;
   transition:color var(--anim-fast) var(--ease-out),background var(--anim-fast) var(--ease-out);
 }
 .mt-eye:hover{color:var(--min-black);background:var(--min-tag);box-shadow:none}
@@ -2722,7 +2915,7 @@ body.mc-lock{overflow:hidden;}
 }
 .mt-pwr.ok em{color:var(--min-black)}
 .mt-rules{list-style:none;display:grid;gap:6px;margin-top:10px}
-.mt-rules li{display:flex;align-items:center;gap:7px;font-size:var(--font-xs);color:var(--min-light);transition:color var(--anim-fast) var(--ease-out)}
+.mt-rules li{display:flex;align-items:center;gap:7px;font-size:var(--font-xs);color:var(--text-muted);transition:color var(--anim-fast) var(--ease-out)}
 .mt-rules li i{
   position:relative;width:13px;height:13px;flex:none;border-radius:50%;
   border:1px solid var(--min-line);box-sizing:border-box;
@@ -2745,10 +2938,52 @@ body.mc-lock{overflow:hidden;}
   .mt-dd{width:210px}
   .mt-modal{padding:30px 20px 26px}
   .mt-avatar{width:28px;height:28px;font-size: var(--font-sm)}
-  .mt-login-btn{height:36px;padding:0 16px;font-size:13px}
+  .mt-login-btn{height:var(--btn-h-nav-touch);padding:0 16px;font-size:13px}
 }
 
 /* ===== 样式块 3/3 ===== */
 
     /* v1.131：弹窗打开时锁住背景滚动 */
     body.modal-open{overflow:hidden}
+
+/* ===== v1.222 按钮档位收口（全站审计后） =====
+   1. 配置页按钮字号回到 12.5px、字距 1px，与三套工具的业务主操作栏完全同规格（36/12.5），
+      全站 36px 档只剩一套字号；台账配置弹窗的「导出/导入配置、新增板块、关闭」一并跟随。
+   2. 考勤岗位 chip / 人员 chip / 设备 chip 原来靠 padding 撑出 37px，比 36 多 1px，锁死 36。
+   3. 分页按钮 31px 唯一档位并入 30px；更新日志「展开全部更新记录」39px 并入 38px（与顶部 Tab 同高）。 */
+#tool-attendance .post-chip,
+#tool-attendance .roster-chip,
+#tool-attendance .ac-chip{
+        height: var(--btn-h); min-height: var(--btn-h); padding: 0 16px; box-sizing: border-box;
+        display: inline-flex; align-items: center; justify-content: center;
+        font-size: var(--font-sm); line-height: 1;
+}
+#tool-attendance .post-chip{ letter-spacing: 2px; padding: 0 18px; }
+#pagerPrev, #pagerNext{
+        /* 分页不停在按钮档位上：翻页是「轻操作」，30px 介于 xs 与 sm 之间，
+           是特意的独立档，不走 --btn-h-* —— 改档时别顺手把它也并进去 */
+        height: 30px; min-height: 30px; padding: 0 10px; box-sizing: border-box;
+        display: inline-flex; align-items: center; justify-content: center;
+        font-size: var(--font-sm); line-height: 1;
+}
+.log-more-btn{
+        height: var(--btn-h-lg); min-height: var(--btn-h-lg); padding: 0 var(--btn-pad-x-lg); box-sizing: border-box;
+}
+
+/* v1.222 台账配置卡片：窄屏下「固定宽短框 + 长框 + 按钮」一行塞不下
+   （375 宽时关键词框被压到 29px、楼层行直接横向溢出），改为可换行、输入框等分、按钮单独靠右 */
+@media (max-width: 520px){
+    #cfgMask .modal .pl-line{ flex-wrap: wrap; }
+    #cfgMask .modal .pl-line input{ flex: 1 1 38%; width: auto; min-width: 0; }
+    #cfgMask .modal .pl-line button{ margin-left: auto; }
+}
+
+/* ===== v1.224 移动端：只抬主操作那两档 =====
+   手指点击目标 <40px 容易点错，所以手机上 --btn-h / --btn-h-lg 上调；
+   筛选标签（xs/sm）和开关不动 —— 它们不是主操作，变大只会把窄屏挤得更满。 */
+@media (max-width: 640px){
+    :root{
+        --btn-h: 40px;
+        --btn-h-lg: 44px;
+    }
+}
