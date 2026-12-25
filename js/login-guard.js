@@ -30,7 +30,7 @@ function mtLocalSweep(){
     MT_SYNC_KEYS.forEach(function(k){ try{ localStorage.removeItem(k); }catch(e){} });
     /* v1.178：退出登录时连同考勤配置与巡查标记一起清掉，和巡检台账口径一致，
        避免下次登录后台还带着上一个人的旧配置去覆盖云端 */
-    ["inspect_last_export_time", MT_HYDRATED_KEY, MT_LOGIN_EXPIRE_KEY, "mt_remember_v1",
+    ["inspect_last_export_time", MT_HYDRATED_KEY, MT_LOGIN_EXPIRE_KEY, "mt_remember_email_v1", "mt_remember_v1",
      "mini_attendance_cfg_v2", "mt_att_cfg_stamp", "mini_attendance_patrol_v1"].forEach(function(k){
       try{ localStorage.removeItem(k); }catch(e){}
     });

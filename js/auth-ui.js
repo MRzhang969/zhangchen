@@ -1,3 +1,5 @@
+/* 关于空 catch（v1.228 约定）：只放行「读旧值 / 清理缓存 / 兼容旧版」这类失败确实无所谓的地方；
+   保存、云端同步、文件解析这三条链路不允许静默，必须 console.error + 用户可见提示。 */
 /* ===== 登录 / 资料 / 云同步界面逻辑 ===== */
 (function(){
   var $ = function(id){ return document.getElementById(id); };
@@ -9,7 +11,7 @@
   var busy = false;
 
   function toast(msg, isErr){
-    /* 统一走全站提示（.mc-tip，顶部居中）：不再维护第二套胶囊样式 */
+    /* 统一走全站提示（.mc-tip，底部居中）：不再维护第二套胶囊样式 */
     if (window.mtToast) { window.mtToast(msg, isErr); return; }
   }
   window.mtToast = toast;
@@ -110,40 +112,40 @@
   $("mtCfPwd").addEventListener("input", function(){ $("mtCfBox").classList.remove("bad"); err($("mtCfErr"), ""); });
   renderPwdRules();   /* 初始空值：规则全灰、保存按钮禁用 */
 
-  /* ---------- 记住密码 ---------- */
-  var REM_KEY = "mt_remember_v1";
-  var REM_MS  = 7 * 24 * 60 * 60 * 1000;   /* 记住密码有效期：7 天 */
+  /* ---------- 记住账号（v1.228） ----------
+     原来「记住密码」存的是 btoa(encodeURIComponent(pwd))，可逆编码等于明文，
+     任何能跑同源脚本的东西都能直接还原。现在只存邮箱 + 7 天时效，密码一律不落本地。 */
+  var REM_KEY = "mt_remember_email_v1";
+  var REM_LEGACY_KEY = "mt_remember_v1";    /* 旧记录里带密码，读到就删干净 */
+  var REM_MS  = 7 * 24 * 60 * 60 * 1000;    /* 记住账号有效期：7 天 */
   var remBox = $("mtRemember");
-  function remSave(email, pwd){
-    try{
-      localStorage.setItem(REM_KEY, JSON.stringify({
-        e: email,
-        p: btoa(encodeURIComponent(pwd)),
-        t: Date.now(),
-        exp: Date.now() + REM_MS
-      }));
-    }catch(e2){}
+  function remSave(email){
+    mtSafeSet(REM_KEY, JSON.stringify({ e: email, t: Date.now(), exp: Date.now() + REM_MS }));
   }
   function remClear(){
     try{ localStorage.removeItem(REM_KEY); }catch(e2){}
+    try{ localStorage.removeItem(REM_LEGACY_KEY); }catch(e3){}
   }
-  /* 读取时先校验时效：过 7 天、或旧版没写时效的记录，一律清掉不再回填 */
+  /* v1.228：旧记录里存的是 btoa 后的密码，不能等用户哪天点开登录框才清掉，
+     脚本一加载就删，会话有效期间也不会让它继续躺在本地 */
+  try{ localStorage.removeItem(REM_LEGACY_KEY); }catch(e0){}
+  /* 读取时先校验时效：过 7 天、或没有时效字段的旧记录，一律清掉不再回填 */
   function remLoad(){
-    var raw = null;
-    try{ raw = localStorage.getItem(REM_KEY); }catch(e2){}
-    if (!raw){ remBox.checked = false; return; }
+    /* 不管新记录怎么样，先把旧版带密码的串删掉，别让它继续躺着 */
+    try{ if (localStorage.getItem(REM_LEGACY_KEY) !== null) localStorage.removeItem(REM_LEGACY_KEY); }catch(e0){}
     var o = null;
-    try{ o = JSON.parse(raw); }catch(e2){ o = null; }
+    try{
+      var raw = localStorage.getItem(REM_KEY);
+      if (raw) o = JSON.parse(raw);
+    }catch(e2){ o = null; }
     var expired = true;
     if (o && o.e && typeof o.exp === "number"){
       expired = (Date.now() >= o.exp);
     }
     if (expired){ remClear(); remBox.checked = false; return; }
-    var pwd = "";
-    try{ pwd = decodeURIComponent(atob(o.p || "")); }catch(e2){ pwd = ""; }
-    /* 回填后按剩余时间续算，不自动延长 */
+    /* 只回填账号；密码框留空，由用户自己输 */
     $("mtEmail").value = o.e;
-    $("mtPassword").value = pwd;
+    $("mtPassword").value = "";
     remBox.checked = true;
   }
   remBox.addEventListener("change", function(){
@@ -151,9 +153,9 @@
       remClear();
       return;
     }
-    /* 勾上时若已有内容，立刻存一份 */
-    var e0 = $("mtEmail").value.trim(), p0 = $("mtPassword").value.trim();
-    if (e0 && p0) remSave(e0, p0);
+    /* 勾上时若已填了邮箱，立刻记一份账号 */
+    var e0 = $("mtEmail").value.trim();
+    if (e0) remSave(e0);
   });
 
   /* 打开登录面板：不再页面载入自动弹出，只在点右上角头像（或旧文字按钮）时唤起 */
@@ -172,8 +174,8 @@
     openMask(maskLogin);
     setTimeout(function(){
       try{
-        /* 已记住密码时直接聚焦登录按钮，避免覆盖已填内容 */
-        if (remBox.checked) $("mtLoginSubmit").focus();
+        /* 账号已回填时直接聚焦密码框（密码现在不回填了）；否则先聚焦邮箱 */
+        if (remBox.checked) $("mtPassword").focus();
         else $("mtEmail").focus();
       }catch(e){}
     }, 240);
@@ -266,8 +268,8 @@
       }
       /* 登录成功：记录本次登录的失效时刻（登录日往后第 7 天 00:00） */
       mtSetLoginExpire();
-      /* 登录成功：按勾选状态保存 / 清除凭据 */
-      if (remBox.checked) remSave(email, pwd); else remClear();
+      /* 登录成功：按勾选状态记住账号 / 清除记录（只存邮箱，不碰密码） */
+      if (remBox.checked) remSave(email); else remClear();
       $("mtPassword").value = "";
       /* 登录成功：密码框回到隐藏态，避免下次打开仍是明文 */
       var lfEye = document.querySelector('.mt-eye[data-eye="mtPassword"]');
@@ -281,6 +283,7 @@
     }).catch(function(e){
       busy = false;
       btn.disabled = false; btn.textContent = "登录";
+      console.error("[auth] 登录请求异常", e);
       err(loginErr, friendly(e && e.message));
     });
   };
@@ -403,7 +406,9 @@
 
   /* ---------- 云端拉取 / 首次迁移 ---------- */
   function hydrate(uid){
-    if (localStorage.getItem(MT_HYDRATED_KEY) === uid){
+    /* v1.228：正常情况一次同步就够，但只要有键被判过损坏，就必须再走一遍云端，
+       否则隔离永远解除不了，「从云端恢复」这条唯一出路也没了 */
+    if (localStorage.getItem(MT_HYDRATED_KEY) === uid && !mtHasBlock()){
       mtReady = true;
       setDdState();
       return Promise.resolve();
@@ -417,28 +422,50 @@
       }
       var rows = res.data || [];
       if (rows.length){
+        var fail = 0;
         rows.forEach(function(r){
           if (MT_SYNC_KEYS.indexOf(r.key) < 0) return;
-          try { localStorage.setItem(r.key, JSON.stringify(r.value)); } catch(e){}
+          if (mtSafeSet(r.key, JSON.stringify(r.value))) mtClearBlock(r.key);
+          else fail++;
         });
-        localStorage.setItem(MT_HYDRATED_KEY, uid);
+        if (fail){
+          /* 本机没落地就别说同步成功，标记也别置，下次还能重来 */
+          mtReady = false;
+          setDdState();
+          toast("有 " + fail + " 项数据没能写进本机，请先清理空间再同步", true);
+          return;
+        }
+        mtSafeSet(MT_HYDRATED_KEY, uid);
         mtReady = true;
+        /* v1.228：还有没解除的阻断（云端根本没有这个键的副本）时绝不 reload——
+           否则「重拉 → 阻断还在 → 再重拉」会刷成死循环，直接把页面拖废。
+           这种情况下保持隔离，把话说清楚，等人工处理 */
+        if (mtHasBlock()){
+          setDdState();
+          var leftKeys = [];
+          for (var bk in MT_PUSH_BLOCK){ if (MT_PUSH_BLOCK[bk]) leftKeys.push(bk); }
+          toast("本机有 " + leftKeys.length + " 项数据损坏且云端没有副本，已保持隔离；请先人工处理（" + leftKeys.join("、") + "）", true);
+          return;
+        }
         toast("数据已同步");
         setTimeout(function(){ location.reload(); }, 600);
         return;
       }
-      /* 云端为空：把本机数据整体迁上去 */
-      localStorage.setItem(MT_HYDRATED_KEY, uid);
+      /* 云端为空：把本机数据整体迁上去
+         v1.228：损坏被隔离过的键一律不迁，否则会把坏数据/空数据写成云端基线 */
+      mtSafeSet(MT_HYDRATED_KEY, uid);
       mtReady = true;
       setDdState();
-      var pushed = 0;
+      var pushed = 0, skipped = 0;
       var chain = Promise.resolve();
       MT_SYNC_KEYS.forEach(function(k){
+        if (MT_PUSH_BLOCK[k]){ skipped++; return; }
         var v = mtReadLocal(k);
         if (v === null) return;
         pushed++;
         chain = chain.then(function(){ return mtCloudWrite(k, v); });
       });
+      if (skipped) toast("有 " + skipped + " 项本地数据损坏，已跳过上传", true);
       chain.then(function(){
         if (pushed) toast("已同步 " + pushed + " 项配置");
       });

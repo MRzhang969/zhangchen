@@ -1,4 +1,6 @@
 (function(){
+/* 关于空 catch（v1.228 约定）：只放行「读旧值 / 清理缓存 / 兼容旧版」这类失败确实无所谓的地方；
+   保存、云端同步、文件解析这三条链路不允许静默，必须 console.error + 用户可见提示。 */
 /* ================= 配置（可持久化） ================= */
 const CFG_KEY = "mini_attendance_cfg_v2";
 /* 巡逻岗：按日期单独存，一天只认一个人（安管主力区专用，早班才可担任） */
@@ -9,7 +11,9 @@ function loadPatrolStore(){
   catch(e){ PATROL = {}; }
 }
 function savePatrolStore(){
-  try { localStorage.setItem(PATROL_KEY, JSON.stringify(PATROL)); } catch(e){}
+  /* v1.228：巡逻岗属于会随导出走的数据，写不进去要能提示，不再静默吞掉 */
+  if (!mtSafeSet(PATROL_KEY, JSON.stringify(PATROL))) return false;
+  return true;
 }
 function patrolStaffOf(date){ return PATROL[date] || null; }
 function isPatrolOf(rec){ return !!(rec && !rec.night && rec.shiftName !== "晚班" && PATROL[rec.date] === rec.staffId); }
@@ -242,6 +246,20 @@ function secToHms(sec){
 }
 function otGateTxt(){ return secToHms(hmsToSec(CONFIG.exEnd) + Math.max(1, Number(CONFIG.otStandardHours)||2) * 3600); }
 
+/* v1.228：登录态就绪后再套一次本机岗位偏好。
+   loadCfg 在登录前已跑过一轮，那时拿不到 uid，偏好键读不出来，会先落到默认岗 */
+function restorePostPref(){
+  try{
+    if (typeof mtAttPostPref !== "function") return false;
+    var pref = mtAttPostPref();
+    if (!pref || !CONFIG.posts || !CONFIG.posts[pref]) return false;
+    if (CONFIG.post === pref) return false;
+    CONFIG.post = pref;
+    applyPost();
+    renderPostBar();
+    return true;
+  }catch(e){ return false; }
+}
 function loadCfg(){
   try {
     const raw = localStorage.getItem(CFG_KEY);
@@ -274,6 +292,14 @@ function loadCfg(){
     }
   });
   if (!CONFIG.posts[CONFIG.post]) CONFIG.post = "clean";
+  /* v1.228：本机岗位偏好优先；偏好指向的岗位已被删就清掉，避免每次进来都回退一次 */
+  try{
+    var _prefPost = (typeof mtAttPostPref === "function") ? mtAttPostPref() : "";
+    if (_prefPost){
+      if (CONFIG.posts[_prefPost]) CONFIG.post = _prefPost;
+      else if (typeof mtAttSetPostPref === "function") mtAttSetPostPref("");
+    }
+  }catch(e){}
   /* 保洁在编人员：以配置为准，按顺序回填为 POST_STAFF */
   if (!Array.isArray(CONFIG.cleanNames) || !CONFIG.cleanNames.length){
     CONFIG.cleanNames = DEFAULT_CFG.cleanNames.slice();
@@ -355,9 +381,17 @@ function postTabLabelOf(key){
   const p = CONFIG.posts[key] || POST_DEFS[key] || POST_DEFS.clean;
   return (p.label || "").trim() || p.post;
 }
+/* v1.228：本地没写成功就不要推云——否则推的是上一次的旧值，云端看着「同步成功」，
+   实际存的和界面上的不是一份东西 */
+/* v1.228：本地写与上云拆开——切岗位只改本机偏好，不该动共享配置。
+   saveCfgLocal 只落本机；saveCfgStore = 落本机 + 推云（其余保存动作保持原语义） */
+function saveCfgLocal(){
+  return mtSafeSet(CFG_KEY, JSON.stringify(CONFIG));
+}
 function saveCfgStore(){
-  try { localStorage.setItem(CFG_KEY, JSON.stringify(CONFIG)); } catch(e){}
+  if (!saveCfgLocal()) return false;
   try { mtAttCfgPush(); } catch(e){}
+  return true;
 }
 
 /* ================= 人员清单（固定，可写死） ================= */
@@ -993,6 +1027,8 @@ function gatePunchPass(rec){
   if (CONFIG.gateAllow === false) return false;
   return gatePostAllowed();
 }
+/* v1.228：原始打卡行。此前只在首次解析时隐式创建，未导入文件就切岗位会 ReferenceError */
+var RAW_ALL = [];
 /* 来源过滤的本次统计，供日志用 */
 const RAW_STATS = { gateDrop: 0, otherDrop: 0 };
 
@@ -1413,14 +1449,39 @@ function packAoa(rows, kind, title){
 /* 复用前面模块已挂到 window 的加载器（同一份实现 + 同一份缓存） */
 const ensureExcelJS = window.ensureExcelJS;
 
-/* 统一样式：标题 + 表头 + 数据 + 合并 + 合计 */
-function fillLedgerSheet(ws, pack, withFooter){
+/* 基准列宽：岗位列原来固定 9，「客服-前台接待」这类长岗位会被裁掉 */
+function baseColW(pack){
   const nCol = pack.colCount || 12;
-  /* 备注列留够宽度并自动换行，长备注不再顶出表格右边框 */
-  const colW = (pack.kind === "加班明细")
+  const w = (pack.kind === "加班明细")
     ? [6,15,9,15,10,8,11,11,11,13,18]
     : [6,13,9,9,10,8,11,11,12,12,9,30].slice(0, nCol);
-  if (pack.kind !== "加班明细") colW[nCol-1] = 30;
+  if (pack.kind !== "加班明细") w[nCol-1] = 30;
+  return w;
+}
+/* v1.208-2：列宽按实际内容自适应。只在内容确实超宽时撑开，并设上限，
+   避免个别超长文本把整张表拉变形。备注列（末列）走固定宽度 + 自动换行。 */
+const txtW = s => String(s == null ? "" : s)
+  .split("").reduce((a, ch) => a + (/[\u2E80-\uFFFF]/.test(ch) ? 2 : 1), 0);
+function fitColW(pack, colW){
+  const nCol = colW.length;
+  for (let c = 0; c < nCol - 1; c++){
+    let mx = txtW(pack.aoa[1] ? pack.aoa[1][c] : "");
+    for (let r = 2; r < pack.aoa.length - 1; r++){
+      const v = pack.aoa[r][c];
+      if (typeof v === "number") continue;      /* 工时等数字列不参与撑宽 */
+      const w = txtW(v);
+      if (w > mx) mx = w;
+    }
+    colW[c] = Math.min(Math.max(colW[c], mx + 2), Math.max(colW[c], 22));
+  }
+  return colW;
+}
+
+/* 统一样式：标题 + 表头 + 数据 + 合并 + 合计 */
+function fillLedgerSheet(ws, pack, withFooter, forceColW){
+  const nCol = pack.colCount || 12;
+  /* forceColW：同一工作簿内多张表共用一套列宽，保证各岗位表头对齐 */
+  const colW = (forceColW || fitColW(pack, baseColW(pack))).slice();
   ws.columns = colW.map(w=>({ width:w }));
   ws.views = [{ state:"frozen", ySplit:2 }];
   const border = { top:{style:"thin"}, left:{style:"thin"}, bottom:{style:"thin"}, right:{style:"thin"} };
@@ -1555,7 +1616,12 @@ function genPostKey(base){
 }
 function openNewPostModal(){
   const sel = document.getElementById("npBase");
-  sel.innerHTML = postKeys().map(k=>`<option value="${k}">${postTabLabelOf(k)}（${familyNameOf(k)}）</option>`).join("");
+  /* v1.228：改用 new Option(文本, 值) 构造，浏览器按纯文本写入，姓名/岗位名里带 < >
+     也不会被当标签解析（云端共享配置里塞一段 HTML 就能影响所有人的口子，在这里堵掉） */
+  sel.innerHTML = "";
+  postKeys().forEach(function(k){
+    sel.appendChild(new Option(postTabLabelOf(k) + "（" + familyNameOf(k) + "）", k));
+  });
   sel.value = CONFIG.post;
   document.getElementById("npName").value = npSuggestName(sel.value);
   document.getElementById("npHint").textContent = npHintOf(sel.value);
@@ -1635,7 +1701,7 @@ function openExportSelect(){
   box.innerHTML = EXPORT_POSTS().map(meta=>{
     const lab = postTabLabelOf(meta.key);
     return `<label class="exp-row"><input type="checkbox" value="${meta.key}" ${meta.key===CONFIG.post?"checked":""}>`
-         + `<span>${lab}</span><em>${meta.group}</em></label>`;
+         + `<span>${acEsc(lab)}</span><em>${acEsc(meta.group)}</em></label>`;
   }).join("");
   openMask("expMask");
 }
@@ -1669,7 +1735,16 @@ async function buildGroupWorkbook(sheets){
   const ExcelJS = await ensureExcelJS();
   const wb = new ExcelJS.Workbook();
   wb.creator = "考勤结算工具";
-  sheets.forEach(sh=> fillLedgerSheet(wb.addWorksheet(sh.sheetName), sh.pack, sh.footer));
+  /* v1.208-2：同一类表（工时明细 / 加班明细）在一个文件里共用一套列宽，
+     取各岗位内容撑开后的最大值，避免有的岗位格子宽、有的窄，表头对不齐 */
+  const perKind = {};
+  sheets.forEach(sh=>{
+    const k = sh.pack.kind;
+    const w = fitColW(sh.pack, baseColW(sh.pack));
+    if (!perKind[k]) perKind[k] = w.slice();
+    else w.forEach((v, i)=>{ if (v > perKind[k][i]) perKind[k][i] = v; });
+  });
+  sheets.forEach(sh=> fillLedgerSheet(wb.addWorksheet(sh.sheetName), sh.pack, sh.footer, perKind[sh.pack.kind]));
   return await wb.xlsx.writeBuffer();
 }
 
@@ -1715,7 +1790,9 @@ async function confirmExportSelection(){
     pushLog(`选择导出：${checked.join("、")}，共 ${bufs.length} 个工作簿`);
     toast(`已导出 ${bufs.length} 个工作簿`);
   } catch(err){
-    toast("导出失败：" + (err.message || err));
+    /* 关键链路（导出）：失败不能只弹一句，控制台留全量错误，排查时能拿到堆栈 */
+    console.error("[att] 导出失败", err);
+    toast("导出失败：" + (err.message || err), true);
   } finally {
     /* 恢复原岗位与页面状态 */
     CONFIG.post = origPost;
@@ -1732,7 +1809,7 @@ async function confirmExportSelection(){
 function triggerImport(){
   if (!mtAuthGuard()) return;
   if (typeof XLSX === "undefined"){
-    toast("未找到 vendor/xlsx.full.min.js，无法解析 Excel");
+    toast("缺少 xlsx 库，无法解析表格", true);
     return;
   }
   document.getElementById("filePunch").click();
@@ -1845,19 +1922,19 @@ function commitPunchRows(rows, extra){
   if (!RAW_PUNCHES.length){
     const hits = postNameHits();
     if (hits.length){
-      toast(`当前岗位「${postTabLabelOf(CONFIG.post)}」没有可用打卡；文件里有 ${hits[0].rows} 条属于「${hits[0].label}」，点该岗位标签即可解析${tail}`);
+      toast(`这个文件是「${hits[0].label}」的，点标签切换`);
     } else {
-      toast(`导入的行都不在任何岗位名单中，请核对「姓名」列与表头行设置${tail}`);
+      toast("没匹配到人员，核对姓名列");
     }
   } else {
-    toast(`已导入 ${RAW_PUNCHES.length} 条（原始 ${rows.length} 条）${dropNote?" · "+dropNote:""} · ${span}${unknownNames.length?` · 已忽略 ${unknownNames.length} 位名单外人员`:""}，点「开始解析」生成台账${tail}`);
+    toast(`已导入 ${RAW_PUNCHES.length} 条${unknownNames.length ? `，${unknownNames.length} 人不在名单` : ""}`);
   }
 }
 
 /* 逐个拖入 / 多选：追加到当前批次，同名同大小视为重复跳过 */
 async function enqueuePunchFiles(fileArr){
   if (typeof XLSX === "undefined"){
-    toast("未找到 vendor/xlsx.full.min.js，无法解析 Excel");
+    toast("缺少 xlsx 库，无法解析表格", true);
     return;
   }
   const skippedDup = [];
@@ -1869,9 +1946,9 @@ async function enqueuePunchFiles(fileArr){
     try {
       const aoa = await readFileAoa(file);
       parsed = parseAoaRows(aoa);
-    } catch(err){ errMsg = err && err.message ? err.message : "文件格式不支持"; }
+    } catch(err){ console.error("[att] 打卡文件解析失败", file && file.name, err); errMsg = err && err.message ? err.message : "文件格式不支持"; }
     if (!parsed){
-      toast(`「${file.name}」${errMsg ? "解析失败：" + errMsg : "未识别到有效打卡，已跳过"}`);
+      toast(`「${file.name}」${errMsg ? "解析失败" : "没有有效打卡，已跳过"}`, !!errMsg);
       continue;
     }
     PUNCH_BATCH.push({ name: file.name, size: file.size, rows: parsed.rows, bad: parsed.bad });
@@ -1947,7 +2024,7 @@ function importAoa(aoa, fileName){
   const parsed = parseAoaRows(aoa);
   if (!parsed){
     const noName = !aoa.length || (aoa[0] || []).filter(c=>String(c||"").trim()).length === 0;
-    toast(noName ? "未识别到表头：请在「通用配置」里核对表头行号与姓名 / 时间列表头" : "没有解析到有效打卡记录，请检查「签到时间」列格式");
+    toast(noName ? "没找到表头，核对表头行号和姓名列" : "没解析到打卡，检查签到时间列", true);
     return;
   }
   PUNCH_BATCH = [{ name: fileName ? String(fileName) : "（剪贴板/内置）", size: 0, rows: parsed.rows }];
@@ -2346,7 +2423,7 @@ function render(){
 function renderRoster(){
   const list = STAFF_LIST.slice();
   document.getElementById("roster").innerHTML =
-    list.map(p=>`<button class="roster-chip ${filterId===p.id?"active":""}" onclick="AC.pickStaff('${p.id}')">${p.name}</button>`).join("");
+    list.map(p=>`<button class="roster-chip ${filterId===p.id?"active":""}" onclick="AC.pickStaff('${p.id}')">${acEsc(p.name)}</button>`).join("");
 }
 
 /* 点清单里的名字：只留这个人的整月记录；再点同一个人则恢复全部名单。
@@ -2427,10 +2504,10 @@ function postCellHtml(g, row, i, span){
   if (pat){
     if (row.isPatrol) return `<td class="merged">安管巡逻岗</td>`;
     const others = g.rows.filter(r=>!r.isPatrol);
-    if (row === others[0]) return `<td class="merged" rowspan="${others.length}">${staffPostOf(row)}</td>`;
+    if (row === others[0]) return `<td class="merged" rowspan="${others.length}">${acEsc(staffPostOf(row))}</td>`;
     return "";
   }
-  if (span) return `<td class="merged" rowspan="${span}">${staffPostOf(g.rows[0])}</td>`;
+  if (span) return `<td class="merged" rowspan="${span}">${acEsc(staffPostOf(g.rows[0]))}</td>`;
   return "";
 }
 /* 把平铺行按日期分组 */
@@ -2509,7 +2586,7 @@ function personBlocksHtml(cols, list, cellFn, total){
       cols.forEach(c=>{
         if (c.k === "date"){ cells += `<td class="mono">${row.date}</td>`; return; }
         if (c.k === "week"){ cells += `<td>${weekdayCN(row.date)}</td>`; return; }
-        if (c.k === "post"){ cells += `<td>${staffPostOf(row)}</td>`; return; }
+        if (c.k === "post"){ cells += `<td>${acEsc(staffPostOf(row))}</td>`; return; }
         cells += `<td class="${c.cls || ""}">${cellFn(row, c.k, seq)}</td>`;
       });
       body += `<tr>${cells}</tr>`;
@@ -2535,17 +2612,17 @@ function attCell(rec, k, seq){
                        `data-k="${rec.key}" data-f="${f}" onchange="AC.onAttCell(this)">`;
   switch (k){
     case "seq": return seq;
-    case "name": return `<button class="name-link" onclick="AC.pickStaff('${rec.staffId}')">${rec.name}</button>`;
-    case "shift": return rec.shiftName || CONFIG.exShift;
-    case "start": return isRest ? "-" : (rec.shiftStartTxt || CONFIG.exStart);
-    case "end": return isRest ? "-" : (rec.shiftEndTxt || CONFIG.exEnd);
+    case "name": return `<button class="name-link" onclick="AC.pickStaff('${rec.staffId}')">${acEsc(rec.name)}</button>`;
+    case "shift": return acEsc(rec.shiftName || CONFIG.exShift);
+    case "start": return isRest ? "-" : acEsc(rec.shiftStartTxt || CONFIG.exStart);
+    case "end": return isRest ? "-" : acEsc(rec.shiftEndTxt || CONFIG.exEnd);
     case "inp": return inp("punchFirst", showFirst);
     case "outp": return inp("punchLast", showLast);
     case "hours": {
       const val = st.hoursOverride != null ? st.hoursOverride : (blank || isRest || hours === null ? "-" : hours);
       return `<input class="cell-in num" value="${val}" placeholder="-" data-k="${rec.key}" data-f="hours" onchange="AC.onAttCell(this)">`;
     }
-    case "note": return `<input class="cell-in" value="${note}" placeholder="填写备注" data-k="${rec.key}" data-f="note" onchange="AC.onAttCell(this)">`;
+    case "note": return `<input class="cell-in" value="${acEsc(note)}" placeholder="填写备注" data-k="${rec.key}" data-f="note" onchange="AC.onAttCell(this)">`;
     case "status":
       if (isRest) return "";           /* 休息行不标状态 */
       if (shown === "overtime")
@@ -2706,9 +2783,9 @@ function renderLeave(){
         let cells = `<td class="mono">${seq}</td>`;
         if (span) cells += `<td class="mono merged" rowspan="${span}">${g.date}</td>`+
                            `<td class="merged" rowspan="${span}">${weekdayCN(g.date)}</td>`;
-        cells += `<td><button class="name-link" onclick="AC.pickStaff('${l.staffId}')">${l.name}</button></td>`;
+        cells += `<td><button class="name-link" onclick="AC.pickStaff('${l.staffId}')">${acEsc(l.name)}</button></td>`;
         if (isGuard){
-          cells += `<td>${l.shift || "-"}</td>`;
+          cells += `<td>${acEsc(l.shift || "-")}</td>`;
         }
         body += `<tr>${cells}</tr>`;
       });
@@ -2734,8 +2811,8 @@ function otCell(ot, k, seq){
                        `data-k="${ot.key}" data-f="${f}" onchange="AC.onOtCell(this)">`;
   switch (k){
     case "seq": return seq;
-    case "name": return `<button class="name-link" onclick="AC.pickStaff('${ot.staffId}')">${ot.name}</button>`;
-    case "shift": return ot.shift || CONFIG.exShift;
+    case "name": return `<button class="name-link" onclick="AC.pickStaff('${ot.staffId}')">${acEsc(ot.name)}</button>`;
+    case "shift": return acEsc(ot.shift || CONFIG.exShift);
     case "start": return otStartTxt();
     case "end": return otGateTxt();
     case "inp": return inp("start", ot.start);
@@ -2746,7 +2823,7 @@ function otCell(ot, k, seq){
       return `<input class="cell-in num" value="${v}" placeholder="工时" data-k="${ot.key}" data-f="hours" `+
              `title="打卡时长上限 ${cap} 小时" onchange="AC.onOtCell(this)">`;
     }
-    case "note": return `<input class="cell-in" value="${ot.note || ""}" placeholder="填写备注" data-k="${ot.key}" data-f="note" onchange="AC.onOtCell(this)">`;
+    case "note": return `<input class="cell-in" value="${acEsc(ot.note || "")}" placeholder="填写备注" data-k="${ot.key}" data-f="note" onchange="AC.onOtCell(this)">`;
     case "status": return `<span class="tag tag-full">加班</span>`;
     case "ops": return `<button class="btn-mini danger" onclick="AC.removeOt('${ot.key}')">删除</button>`;
     default: return "";
@@ -2775,7 +2852,7 @@ function otBlocksHtml(cols, list, cellFn, total){
         }
         if (c.k === "date"){ cells += `<td class="mono">${row.date}</td>`; return; }
         if (c.k === "week"){ cells += `<td>${weekdayCN(row.date)}</td>`; return; }
-        if (c.k === "post"){ cells += `<td>${staffPostOf(row)}</td>`; return; }
+        if (c.k === "post"){ cells += `<td>${acEsc(staffPostOf(row))}</td>`; return; }
         cells += `<td class="${c.cls || ""}">${cellFn(row, c.k, seq)}</td>`;
       });
       body += `<tr>${cells}</tr>`;
@@ -2950,8 +3027,8 @@ function renderDelList(){
     const punch = (!r.inTxt && !r.outTxt) ? "—" : `${r.inTxt || "—"} - ${r.outTxt || "—"}`;
     return `<div class="del-row">
        <span class="del-date mono">${r.date}</span>
-       <span class="del-name">${r.name}</span>
-       <span class="del-shift">${r.shift || "-"}</span>
+       <span class="del-name">${acEsc(r.name)}</span>
+       <span class="del-shift">${acEsc(r.shift || "-")}</span>
        <span class="del-punch mono">${punch}</span>
        <button class="btn-mini" onclick="AC.restoreOne('${r.key}')">恢复</button>
      </div>`;
@@ -2963,7 +3040,6 @@ function restoreOne(key){
   delete state[key].delInfo;
   buildRecords(); render();
   pushLog(`恢复考勤记录：${key}`);
-  toast("已恢复该条记录");
   if (deletedList().length) renderDelList(); else closeMask("delMask");
 }
 
@@ -2974,7 +3050,6 @@ function restoreDeleted(){
   keys.forEach(k=>{ state[k].deleted = false; delete state[k].delInfo; });
   buildRecords(); render();
   pushLog("恢复全部已删除记录");
-  toast("已恢复全部删除记录");
   /* 全部恢复后列表必为空：直接关闭面板，避免残留旧行 */
   if (deletedList().length) renderDelList(); else closeMask("delMask");
 }
@@ -3272,7 +3347,9 @@ function acValues(key){
   }
   return v;
 }
-function acEsc(v){ return String(v == null ? "" : v).replace(/&/g,"&amp;").replace(/"/g,"&quot;").replace(/</g,"&lt;"); }
+/* v1.228：原有 acEsc 只处理 & " <，这里补上 > ；姓名/岗位名来自管理员配置且云端共享，
+   凡是拼进 innerHTML 的位置都必须过它，不能只在下拉框里做 */
+function acEsc(v){ return String(v == null ? "" : v).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
 
 /* ============ 岗位在编人员清单（保洁 / 行政） ============ */
 /* clean 草稿：姓名数组；admin 草稿：{ name, post } 数组（post 为手填子岗位） */
@@ -3521,6 +3598,8 @@ async function acDeletePost(key){
   if (CONFIG.post === key){
     CONFIG.post = "clean";
   }
+  /* v1.228：本机偏好指向的就是这个被删岗位，一并清掉 */
+  try { if (typeof mtAttPostPref === "function" && mtAttPostPref() === key && typeof mtAttSetPostPref === "function") mtAttSetPostPref(""); } catch(e){}
   applyPost();
   STAFF_LIST = staffOf(CONFIG.post);
   saveCfgStore();
@@ -3545,19 +3624,19 @@ function renderPostBar(){
   const signedIn = (typeof mtUid !== "undefined") && !!mtUid;
   wrap.hidden = !signedIn || !postKeys().some(k=>postHasStaff(k));
   box.innerHTML = postKeys().filter(k=>postHasStaff(k)).map(k=>
-    `<button class="post-chip${CONFIG.post===k?" on":""}" ${CONFIG.post===k?"disabled":""} onclick="AC.pageSwitchPost('${k}')">${postTabLabelOf(k)}</button>`
+    `<button class="post-chip${CONFIG.post===k?" on":""}" ${CONFIG.post===k?"disabled":""} onclick="AC.pageSwitchPost('${k}')">${acEsc(postTabLabelOf(k))}</button>`
   ).join("");
 }
 function pageSwitchPost(key){
   if (key === CONFIG.post) return;
-  if (!postHasStaff(key)){ toast("该岗位还没有人员，请先在配置里添加在编名单"); return; }
+  if (!postHasStaff(key)){ toast("该岗位还没有人员，先去配置添加"); return; }
   acDoSwitchPost(key);
   renderPostBar();
 }
 
 function acOpenPanel(){
   if (!mtAuthGuard()) return;
-  if (!mtIsAttAdmin()){ mtToast("考勤配置由管理员统一维护"); return; }
+  if (!mtIsAttAdmin()){ mtToast("仅管理员可改考勤配置"); return; }
   acOpenKey = null;
   acStaffDraft = buildStaffDraft();
   acGroupKeys().forEach(k=>{ AC_SNAP[k] = acValues(k); });
@@ -3577,11 +3656,13 @@ function acClosePanel(){
 /* 顶部按钮切换生效岗位：同样先处理未保存改动 */
 function acDoSwitchPost(key){
   if (!mtAuthGuard()) return;
-  if (!postHasStaff(key)){ toast("该岗位还没有人员，请先在配置里添加在编名单"); return; }
+  if (!postHasStaff(key)){ toast("该岗位还没有人员，先去配置添加"); return; }
   CONFIG.post = key;
   applyPost();
   _holidayCache = { y:null, off:null, work:null };
-  saveCfgStore();
+  /* v1.228：切岗位是本机偏好，只落本机 + 记住偏好，不再推云覆盖共享配置 */
+  saveCfgLocal();
+  try { if (typeof mtAttSetPostPref === "function") mtAttSetPostPref(key); } catch(e){};
   switchRuntimeToPost();
   if (parsed){ parsed = false; parseLedger(true); } else { rebuildAll(); render(); }
   updateSub();
@@ -3591,9 +3672,7 @@ function acDoSwitchPost(key){
   const postLab = postTabLabelOf(CONFIG.post);
   pushLog(`切换生效岗位：${postLab}`);
   /* 切换 + 自动解析合并成一条提示，避免两条轻提示叠在一起 */
-  toast(records.length
-    ? `已切换到「${postLab}」，共 ${records.length} 条人员日记录`
-    : `已切换到「${postLab}」，暂无可用打卡记录`);
+  toast(records.length ? `已切换，${records.length} 条记录` : "已切换，暂无打卡");
   renderPostBar();
 }
 function acRead(key){
@@ -3692,11 +3771,11 @@ function acCancel(key){
 }
 function acSave(key, noCollapse){
   var acSingleWarn = false;
-  if (!mtIsAttAdmin()){ mtToast("考勤配置由管理员统一维护"); return false; }
+  if (!mtIsAttAdmin()){ mtToast("仅管理员可改考勤配置"); return false; }
   const v = acRead(key);
   if (key === "common"){
     const hr = parseInt(v.headRow, 10);
-    if (!(hr >= 1)){ toast("表头行号要填不小于 1 的整数"); return false; }
+    if (!(hr >= 1)){ toast("表头行号填 ≥1 的整数"); return false; }
     CONFIG.headRow = hr;
     CONFIG.colName = (v.colName || "").trim();
     CONFIG.colTime = (v.colTime || "").trim();
@@ -3713,7 +3792,7 @@ function acSave(key, noCollapse){
       });
     });
     if (badGate.length){
-      toast("白名单里没有这个岗位：" + badGate.join("、") + "（名称要与岗位配置一致）");
+      toast("白名单缺岗位：" + badGate.join("、"));
       return false;
     }
     CONFIG.gatePosts = gateList;
@@ -3723,7 +3802,7 @@ function acSave(key, noCollapse){
     const base = CONFIG.posts[key] || POST_DEFS[key] || {};
     const start = normHHMM(v.start), end = normHHMM(v.end);
     const span = parseFloat(v.minSpanHours), rest = parseFloat(v.restHours);
-    if (!start || !end){ toast("上下班时间填 HH:MM，如 09:00"); return false; }
+    if (!start || !end){ toast("上下班时间填 HH:MM（09:00）"); return false; }
     if (!(span > 0)){ toast("白班最小跨度要填大于 0 的数字"); return false; }
     if (!(rest >= 0)){ toast("午休扣除要填不小于 0 的数字"); return false; }
     if ((fam === "clean" || fam === "admin") && base.autoOt !== false){
@@ -3734,20 +3813,20 @@ function acSave(key, noCollapse){
     let extra = {};
     if (fam === "lead"){
       const badWin = ["dayInWin","dayOutWin"].filter(k2=>!parseWinTxt(v[k2]));
-      if (badWin.length){ toast("打卡窗口按 06:30~07:30 填写，两个窗口都要填"); return false; }
+      if (badWin.length){ toast("打卡窗口填 06:30~07:30（两个都填）"); return false; }
       extra = { dayInWin:parseWinTxt(v.dayInWin).txt, dayOutWin:parseWinTxt(v.dayOutWin).txt };
     }
     if (fam === "simple"){
       const nStart = normHHMM(v.nightStart), nEnd = normHHMM(v.nightEnd);
-      if (!nStart || !nEnd){ toast("晚班上下班时间填 HH:MM，如 16:00 / 00:00"); return false; }
+      if (!nStart || !nEnd){ toast("晚班时间填 HH:MM（16:00 / 00:00）"); return false; }
       extra = { nightStart:nStart, nightEnd:nEnd, simple:true, nightQuota:2 };
     }
     if (fam === "guard"){
       const nStart = normHHMM(v.nightStart), nEnd = normHHMM(v.nightEnd);
-      if (!nStart || !nEnd){ toast("晚班上下班时间填 HH:MM，如 19:30 / 07:30"); return false; }
+      if (!nStart || !nEnd){ toast("晚班时间填 HH:MM（19:30 / 07:30）"); return false; }
       const wKeys = ["dayInWin","dayOutWin","nightInWin","nightOutWin"];
       const badWin = wKeys.filter(k2=>!parseWinTxt(v[k2]));
-      if (badWin.length){ toast("打卡窗口按 06:30~07:30 填写，四个窗口都要填"); return false; }
+      if (badWin.length){ toast("打卡窗口填 06:30~07:30（四个都填）"); return false; }
       const quota = parseInt(v.nightQuota, 10);
       if (!(quota > 0)){ toast("夜班编制人数要填大于 0 的整数"); return false; }
       extra = {
@@ -3778,7 +3857,7 @@ function acSave(key, noCollapse){
       const seen = new Set();
       const names = String(v.staff || "").split("\n").map(x=>x.trim()).filter(Boolean)
         .filter(n=>{ if (seen.has(n)) return false; seen.add(n); return true; });
-      if (!names.length){ toast("在编人员清单不能为空，至少保留 1 人"); return false; }
+      if (!names.length){ toast("人员名单至少留 1 人"); return false; }
       if (isCustom){
         CONFIG.postStaff[key] = names.map(n=>({ name:n, role:"", post:"" }));
       } else if (fam === "clean"){
@@ -3792,7 +3871,7 @@ function acSave(key, noCollapse){
     } else if (fam === "admin"){
       const seen = new Set();
       const list = acStaffParse(key, v.staff).filter(x=>{ if (seen.has(x.name)) return false; seen.add(x.name); return true; });
-      if (!list.length){ toast("在编人员清单不能为空，至少保留 1 人"); return false; }
+      if (!list.length){ toast("人员名单至少留 1 人"); return false; }
       if (isCustom){
         CONFIG.postStaff[key] = list.map(x=>({ name:x.name, role:"", post:x.post || "" }));
       } else {
@@ -3803,7 +3882,7 @@ function acSave(key, noCollapse){
     } else {
       const seen = new Set();
       const list = acStaffParse(key, v.staff).filter(x=>{ if (seen.has(x.name)) return false; seen.add(x.name); return true; });
-      if (!list.length){ toast("在编人员清单不能为空，至少保留 1 人"); return false; }
+      if (!list.length){ toast("人员名单至少留 1 人"); return false; }
       if (!isSimpleKey(key) && !list.some(x=>x.role === "night")){ toast("安管至少要有 1 名夜班人员"); return false; }
       const norm = list.map(x=>({ name:x.name, role:x.role || "day" }));
       if (isSimpleKey(key) && !norm.some(x=>x.role === "night")) acSingleWarn = true;
@@ -3847,7 +3926,7 @@ function acSave(key, noCollapse){
   if (!noCollapse){
     setTimeout(()=>{
       acSetOpen(null);
-    toast(acSingleWarn ? "已保存 · 该点位为单人值守，不生成晚班记录" : "配置已保存");
+    toast(acSingleWarn ? "已保存（单人值守，不生成晚班）" : "配置已保存");
     }, 1200);
   }
   return true;
@@ -3879,7 +3958,10 @@ function renderShiftPicker(prefix, defName){
   const ch = shiftChoices();
   if (!ch.length){ row.hidden = true; sel.innerHTML = ""; return; }
   row.hidden = false;
-  sel.innerHTML = ch.map(s=>`<option value="${s.key}">${s.name}（${s.start.slice(0,5)}–${s.end.slice(0,5)}）</option>`).join("");
+  sel.innerHTML = "";
+  ch.forEach(function(s2){
+    sel.appendChild(new Option(s2.name + "（" + s2.start.slice(0,5) + "–" + s2.end.slice(0,5) + "）", s2.key));
+  });
   const i = ch.findIndex(s=>s.name === defName);
   sel.value = ch[Math.max(0, i)].key;
 }
@@ -3913,10 +3995,11 @@ function onOtStaffChange(){
 function openOtModal(key){
   otEditKey = key || null;
   const sel = document.getElementById("otStaff");
-  sel.innerHTML = STAFF_LIST.map(p=>{
-    const role = (isGuardPost() && p.role) ? `（${GUARD_ROLE_LABEL[p.role] || ""}）` : "";
-    return `<option value="${p.id}">${p.name}${role}</option>`;
-  }).join("");
+  sel.innerHTML = "";
+  STAFF_LIST.forEach(function(p){
+    const role = (isGuardPost() && p.role) ? "（" + (GUARD_ROLE_LABEL[p.role] || "") + "）" : "";
+    sel.appendChild(new Option(p.name + role, p.id));
+  });
   const dateInput = document.getElementById("otDate");
 
   if (key){
@@ -3946,7 +4029,11 @@ function closeOtModal(){ closeMask("otMask"); otEditKey = null; }
 function openRecModal(){
   if (!mtAuthGuard()) return;
   const sel = document.getElementById("recStaff");
-  sel.innerHTML = STAFF_LIST.map(p=>`<option value="${p.id}">${p.name}${(isGuardPost() && p.role && GUARD_ROLE_LABEL[p.role]) ? `（${GUARD_ROLE_LABEL[p.role]}）` : ""}</option>`).join("");
+  sel.innerHTML = "";
+  STAFF_LIST.forEach(function(p){
+    var tail = (isGuardPost() && p.role && GUARD_ROLE_LABEL[p.role]) ? "（" + GUARD_ROLE_LABEL[p.role] + "）" : "";
+    sel.appendChild(new Option(p.name + tail, p.id));
+  });
   if (filterId) sel.value = filterId;
   renderShiftPicker("rec", defaultShiftNameFor(sel.value));
   const dateInput = document.getElementById("recDate");
@@ -4035,8 +4122,8 @@ function saveRec(){
   const rawOut = String(document.getElementById("recOut").value || "").trim();
   const inTxt  = rawIn  ? parseTimeLoose(rawIn)  : "";
   const outTxt = rawOut ? parseTimeLoose(rawOut) : "";
-  if (rawIn && !inTxt){ toast("上班打卡时间格式不对，试试 8.30.00"); return; }
-  if (rawOut && !outTxt){ toast("下班打卡时间格式不对，试试 17.30.00"); return; }
+  if (rawIn && !inTxt){ toast("上班打卡格式不对，试试 8.30.00"); return; }
+  if (rawOut && !outTxt){ toast("下班打卡格式不对，试试 17.30.00"); return; }
   const st = recState(`${staffId}|${dateStr}`);
   st.deleted = false;
   st.manualRow = true;
@@ -4179,12 +4266,12 @@ async function removeOt(key){
 function parseLedger(silent){
   if (!mtAuthGuard()) return;
   if (!RAW_ALL.length){
-    if (!silent) toast("请先上传考勤打卡文件（xlsx / xls / csv）");
+    if (!silent) toast("请先上传打卡文件");
     parsed = false; filterId = null; render();
     return;
   }
   if (!STAFF_LIST.length){
-    if (!silent) toast("该岗位还没有在编人员，请先到配置里添加名单");
+    if (!silent) toast("该岗位还没有人员，先去配置添加");
     /* 该岗位没有名单：清空结果区，避免停留在上一个岗位的表格上 */
     parsed = false; render();
     return;
@@ -4193,9 +4280,7 @@ function parseLedger(silent){
   if (!records.length){
     if (!silent){
       const hits = postNameHits();
-      toast(hits.length
-        ? `当前岗位「${postTabLabelOf(CONFIG.post)}」没有可用打卡；文件里有 ${hits[0].rows} 条属于「${hits[0].label}」，点该岗位标签即可解析`
-        : "当前没有可解析的打卡记录，请先导入打卡流水");
+      toast(hits.length ? `这个文件是「${hits[0].label}」的，点标签切换` : "还没导入打卡，先上传文件");
     }
     /* 没有可用打卡：同样收回结果区，不能把上一个岗位的数据留在页面上 */
     parsed = false; filterId = null; render();
@@ -4230,6 +4315,9 @@ function boot(){
   if (AC_BOOTED) return;
   AC_BOOTED = true;
   loadCfg();
+  /* v1.228：本机岗位偏好（登录态可能已就绪，也可能稍后才恢复，下面再补一次） */
+  try { restorePostPref(); } catch(e){}
+  setTimeout(function(){ try { restorePostPref(); } catch(e){} }, 1200);
   loadPatrolStore();
   RAW_ALL = [];
   PUNCH_BATCH = [];
@@ -4283,7 +4371,6 @@ function exportCfg(){
   document.body.appendChild(a); a.click(); document.body.removeChild(a);
   setTimeout(()=>URL.revokeObjectURL(url), 1500);
   pushLog("导出配置文件 " + cfgExportName());
-  toast("配置已导出为 JSON 文件");
 }
 function triggerImportCfg(){
   if (!mtIsAttAdmin()){ toast("仅管理员可导入配置"); return; }
@@ -4298,14 +4385,14 @@ function onCfgFile(input){
   const fr = new FileReader();
   fr.onload = function(){
     let obj = null;
-    try { obj = JSON.parse(String(fr.result || "")); } catch(e){ toast("文件不是合法 JSON"); return; }
+    try { obj = JSON.parse(String(fr.result || "")); } catch(e){ toast("文件不是合法 JSON", true); return; }
     const payload = (obj && obj.cfg && typeof obj.cfg === "object") ? obj.cfg : obj;
     if (!payload || typeof payload !== "object" || !payload.posts || typeof payload.posts !== "object"){
-      toast("配置格式不对：缺少岗位规则（posts）"); return;
+      toast("配置格式不对：缺少岗位规则", true); return;
     }
     importCfgPayload(payload, f.name);
   };
-  fr.onerror = function(){ toast("文件读取失败"); };
+  fr.onerror = function(){ toast("文件读取失败", true); };
   fr.readAsText(f, "utf-8");
 }
 async function importCfgPayload(payload, fileName){
@@ -4316,9 +4403,9 @@ async function importCfgPayload(payload, fileName){
   });
   if (!ok) return;
   try {
-    localStorage.setItem(MT_ATT_CFG_KEY, JSON.stringify(payload));
+    if (!mtSafeSet(MT_ATT_CFG_KEY, JSON.stringify(payload))){ toast("本地保存失败，配置未写入", true); return; }
     localStorage.setItem(MT_ATT_STAMP_KEY, String(Date.now()));
-  } catch(e){ toast("本地写入失败，配置未变"); return; }
+  } catch(e){ toast("本地写入失败，配置未变", true); return; }
   loadCfg();
   STAFF_LIST = staffOf(CONFIG.post);
   _holidayCache = { y:null, off:null, work:null };
@@ -4329,11 +4416,11 @@ async function importCfgPayload(payload, fileName){
   try { renderPostBar(); } catch(e){}
   try { updateSub(); } catch(e){}
   try { if (window.AC && AC.BOOTED && typeof AC.acRender === "function") AC.acRender(); } catch(e){}
-  try { localStorage.setItem(CFG_KEY, JSON.stringify(CONFIG)); } catch(e){}
+  if (!mtSafeSet(CFG_KEY, JSON.stringify(CONFIG))){ toast("本地保存失败，配置未生效", true); return; }
   pushLog("导入配置文件 " + (fileName || ""));
   toast("配置已导入，正在同步云端…");
   const cloudOk = await mtAttCfgPush();
-  toast(cloudOk ? "配置已导入并同步云端" : "配置已导入本地，云端同步失败，请检查网络后重试");
+  toast(cloudOk ? "配置已导入，云端已同步" : "配置已导入，云端未同步");
 }
 
 /* 合并单元格分段悬停：日期 / 星期 / 小计跨行时，只让鼠标所在行的片段变灰 */
@@ -4561,6 +4648,7 @@ window.AC = {
   renderOt,
   renderPane,
   renderPostBar,
+  restorePostPref,
   renderRoster,
   restList,
   restoreDeleted,

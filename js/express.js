@@ -1,3 +1,5 @@
+/* 关于空 catch（v1.228 约定）：只放行「读旧值 / 清理缓存 / 兼容旧版」这类失败确实无所谓的地方；
+   保存、云端同步、文件解析这三条链路不允许静默，必须 console.error + 用户可见提示。 */
 /* ===== 快递月结（独立作用域，不污染台账） ===== */
 (function(){
 
@@ -23,6 +25,11 @@ var editingIdx = -1;
 var keyword = "";
 
 function q(s) { return document.querySelector(s); }
+/* v1.228：结果表里少数单元格是组件（部门下拉、操作按钮、状态标签），其余全是导入的数据。
+   原来靠「以 < 开头就当 HTML」来区分，等于把 Excel 里的姓名当代码执行——
+   现在组件一律用 H() 包一层，数据无论长什么样都只走 textContent。 */
+function H(html) { return { __html: String(html) }; }
+
 function esc(s) {
   if (s === undefined || s === null) return "";
   return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -50,7 +57,7 @@ function loadDept() {
     return arr.map(normDeptItem);
   } catch (e) { return defaultDepts(); }
 }
-function saveDept(arr) { localStorage.setItem(ST_DEPT, JSON.stringify(arr)); mtCloudPush(ST_DEPT); deptCntCache = null; }
+function saveDept(arr) { if (!mtSafeSet(ST_DEPT, JSON.stringify(arr))) return false; mtCloudPush(ST_DEPT); deptCntCache = null; return true; }
 /* 行政组织名称归一：去首尾斜杠、合并连续斜杠、去掉斜杠两侧空格，只用于比对，不改输出 */
 function normDeptPath(v) {
   var t = String(v === undefined || v === null ? "" : v).trim();
@@ -223,7 +230,7 @@ function editDept(i) {
     try { box.scrollIntoView({block: "nearest", behavior: "smooth"}); } catch (e) { box.scrollIntoView(); }
     try { box.focus({preventScroll: true}); } catch (e) {}
   }
-  toast("已载入「" + d.code + " " + d.acct + "」，改完点「保存修改」");
+  toast("已载入：" + d.acct);
 }
 function resetDeptInput() {
   editingIdx = -1;
@@ -238,14 +245,14 @@ function saveDeptItem() {
   var admin = normDeptPath(q("#inpDeptAdmin").value);
   var acct = normDeptPath(q("#inpDeptAcct").value);
   if (!code) { toast("请填写核算组织编码"); return; }
-  if (!admin) { toast("请填写行政组织名称（花名册里的部门全称）"); return; }
+  if (!admin) { toast("请填写行政组织名称"); return; }
   if (!acct) acct = admin;
   var list = loadDept();
   for (var i = 0; i < list.length; i++) {
     if (i === editingIdx) continue;
     /* 核算组织编码允许多条共用（多个分部门归同一个核算组织），只有行政组织名称是唯一键 */
     if (normDeptPath(deepClean(list[i].admin)) === admin) {
-      toast("行政组织名称重复，同一路径只能对应一条记录：" + admin);
+      toast("名称重复：" + admin);
       return;
     }
   }
@@ -487,7 +494,7 @@ function editRule(i) {
   if (addBtn) addBtn.textContent = "保存修改";
   var panel = q("#selRuleMode");
   if (panel && panel.scrollIntoView) { try { panel.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { panel.scrollIntoView(); } }
-  toast("正在编辑：第 " + (i + 1) + " 条规则，改完点「保存修改」");
+  toast("正在编辑第 " + (i + 1) + " 条");
 }
 
 async function addRule() {
@@ -549,11 +556,11 @@ function migrateRuleDefaults() {
             return d.mode === r.mode && String(d.value).toUpperCase() === String(r.value).toUpperCase();
           });
         });
-        if (keep.length !== arr.length) { localStorage.setItem(ST_RULES, JSON.stringify(keep)); mtCloudPush(ST_RULES); }
+        if (keep.length !== arr.length) { if (mtSafeSet(ST_RULES, JSON.stringify(keep))) mtCloudPush(ST_RULES); }
       }
     }
   } catch (e) {}
-  localStorage.setItem(ST_RULES_LEGACY, "1");
+  mtSafeSet(ST_RULES_LEGACY, "1");
 }
 
 function renderBackupStat() {
@@ -585,7 +592,7 @@ function exportConfig() {
   a.click();
   document.body.removeChild(a);
   setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-  toast("已导出「顺丰部门配置备份.json」，同目录会覆盖旧备份");
+  toast("已导出备份 JSON");
 }
 
 var pendingBk = null;
@@ -670,19 +677,17 @@ function applyBkMode(mode) {
 
   if (hasLayout) {
     layoutCfg = null;
-    localStorage.setItem(ST_LAYOUT, JSON.stringify({
+    if (mtSafeSet(ST_LAYOUT, JSON.stringify({
       bill: { sheet: String(data.layout.bill.sheet || ""), headRow: Number(data.layout.bill.headRow) || 2 },
       roster: { sheet: String(data.layout.roster.sheet || ""), headRow: Number(data.layout.roster.headRow) || 1 }
-    }));
-    mtCloudPush(ST_LAYOUT);
+    }))) mtCloudPush(ST_LAYOUT);
   }
 
   dedupeManualMap();
   renderDept(); renderManual(); renderRules(); renderBackupStat(); renderAll();
   closeBkMode();
   var loaded = !!(billRaw && billRaw.length);
-  toast((mode === "replace" ? "备份已覆盖导入" : "备份已合并导入") +
-    (loaded ? "；当前账单已加载，点「重新解析」即可用新配置重跑" : ""));
+  toast((mode === "replace" ? "备份已覆盖导入" : "备份已合并导入") + (loaded ? "，点「重新解析」生效" : ""));
 }
 function syncFieldTip() {
   var has = billRaw.length || rosterRaw.length;
@@ -714,7 +719,11 @@ function loadRules() {
     return list;
   } catch (e) { return []; }
 }
-function saveRules(arr) { localStorage.setItem(ST_RULES, JSON.stringify(arr)); mtCloudPush(ST_RULES); }
+function saveRules(arr) {
+  if (!mtSafeSet(ST_RULES, JSON.stringify(arr))) return false;
+  mtCloudPush(ST_RULES);
+  return true;
+}
 function classify(no) {
   var s = String(no || "").trim();
   if (!s) return null;
@@ -873,7 +882,7 @@ function checkBillHeader(h) {
   st.headers = h;
   if (miss.length) {
     showHeaderMiss("bill", "表头里没认出这些列：" + miss.join("、") + "。也可以在下面手动指定列。");
-    toast("账单缺少必填列：" + miss.join("、"));
+    toast("账单缺少必填列：" + miss.join("、"), true);
   }
 }
 function checkRosterHeader(h) {
@@ -886,9 +895,9 @@ function checkRosterHeader(h) {
   st.headers = h;
   if (miss.length) {
     showHeaderMiss("roster", "表头里没认出这些列：" + miss.join("、") + "。也可以在下面手动指定列。");
-    toast("花名册缺少必填列：" + miss.join("、"));
+    toast("花名册缺少必填列：" + miss.join("、"), true);
   } else if (opt.length) {
-    toast("提示：花名册没有工号列，人员类型将显示未知");
+    toast("花名册没有工号列，类型显示未知");
   }
 }
 
@@ -960,7 +969,7 @@ function loadMap() {
   try { var s = localStorage.getItem(ST_MAP); return s ? JSON.parse(s) : {}; }
   catch (e) { return {}; }
 }
-function saveMap(o) { localStorage.setItem(ST_MAP, JSON.stringify(o)); mtCloudPush(ST_MAP); }
+function saveMap(o) { if (!mtSafeSet(ST_MAP, JSON.stringify(o))) return false; mtCloudPush(ST_MAP); return true; }
 function dedupeManualMap() {
   /* 旧版本会同时写「姓名:XXX」和工号两条，回收为一条：工号已存在同名记录时删掉姓名键 */
   var m = loadMap(), dirty = false;
@@ -1052,7 +1061,7 @@ async function saveEditManual() {
   var nm = q("#editMapName").value.trim();
   var code = q("#editMapDept").value;
   if (!no) { toast("工号不能为空"); return; }
-  if (isBadNo(no)) { toast("工号是 #N/A 之类的异常值，请到未匹配清单逐行指定部门"); return; }
+  if (isBadNo(no)) { toast("工号异常，到未匹配清单指定部门"); return; }
   if (!code) { toast("请选择部门"); return; }
   var d = findDeptByValue(code);
   if (!d) { toast("部门不存在"); return; }
@@ -1156,7 +1165,7 @@ function importMapFile(input) {
     try {
       var wb = XLSX.read(e.target.result, { type: "array" });
       rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "", blankrows: false });
-    } catch (err) { toast("表格解析失败：" + err.message); input.value = ""; return; }
+    } catch (err) { console.error("[express] 表格解析失败", err); toast("表格解析失败：" + err.message, true); input.value = ""; return; }
     if (!rows.length) { toast("表里没有内容"); input.value = ""; return; }
 
     var head = rows[0].map(function (x) { return String(x).trim(); });
@@ -1185,12 +1194,12 @@ function importMapFile(input) {
       m[no] = { name: nm || (m[no] ? m[no].name : ""), type: empType(no), code: d.code, dept: d.name, ts: Date.now() };
     });
 
-    if (!added && !updated) { toast("没有可导入的映射，请检查工号与部门编码列"); input.value = ""; return; }
+    if (!added && !updated) { toast("映射为空，检查工号和部门编码列"); input.value = ""; return; }
     saveMap(m);
     var moved = applyMapToUnmatch();
     renderManual();
     if (typeof renderAll === "function") renderAll();
-    toast("导入完成：新增 " + added + "，覆盖 " + updated + "，跳过 " + skipped + (moved ? "，转入有效 " + moved + " 条" : ""));
+    toast("新增 " + added + "，覆盖 " + updated + "，跳过 " + skipped + (moved ? "，转入 " + moved : ""));
   };
   fr.readAsArrayBuffer(file);
   input.value = "";
@@ -1203,7 +1212,7 @@ function mapTemplate() {
   var wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "人员映射");
   XLSX.writeFile(wb, "人员映射导入模板.xlsx");
-  toast("模板已下载，按工号 / 姓名 / 部门编码三列填好再导入");
+  toast("模板已下载");
 }
 
 /* 清空部门映射：破坏性操作，二次确认 */
@@ -1568,7 +1577,7 @@ function joinCollect(i) {
   if (!it) return;
   var sel = document.querySelector('.pick-collect[data-idx="' + i + '"]');
   var code = sel ? (sel.getAttribute("data-code") || "") : "";
-  if (!code) { toast("请先选择部门"); return; }
+  if (!code) { toast("请选择部门"); return; }
   var d = findDeptByValue(code);
   if (!d) { toast("部门不存在，请重新选择"); return; }
   it.code = d.code; it.dept = d.name;
@@ -1584,7 +1593,7 @@ function joinCollect(i) {
   propagateCollectSug(i, d.code);
   it.state = "joined";
   renderAll();
-  toast("已加入账单：" + (it.name || "该行") + " -> " + d.name);
+  toast("已加入：" + (it.name || "该行") + " -> " + d.name);
 }
 function dropCollect(i) {
   var it = collectRows[i];
@@ -1603,16 +1612,15 @@ function restoreCollect(i) {
   if (!it) return;
   it.state = "pending";
   renderAll();
-  toast("已恢复到付待处理");
 }
 var pendingBind = null;
 
 function confirmUnmatch(i) {
   var sel = document.querySelector('.pick-unmatch[data-idx="' + i + '"]');
   var code = sel ? (sel.getAttribute("data-code") || "") : "";
-  if (!code) { toast("请先选择部门"); return; }
+  if (!code) { toast("请选择部门"); return; }
   var d = findDeptByValue(code);
-  if (!d) { toast("部门已变更，请重新选择"); return; }
+  if (!d) { toast("部门已变更，重新选"); return; }
   var it = unmatchRows[i];
   if (!it) return;
   /* 公共账号每单部门都特殊，不弹绑定，保存后同路径的一起预选，不写部门映射 */
@@ -1642,7 +1650,7 @@ function commitUnmatchRow(it, d) {
   unmatchRows.splice(idx, 1);
   var n = propagateUnmatchSug(it.refDept, d.code);
   renderAll();
-  toast("已归入明细清单：" + (it.name || it.no || "该行") + " -> " + d.name + (n ? "（另有 " + n + " 条同部门单据已预选好，可批量归入）" : ""));
+  toast("已归入：" + (it.name || it.no || "该行") + " -> " + d.name + (n ? "，另有 " + n + " 条待归入" : ""));
 }
 /* 同一花名册部门路径的未匹配行，一起预选刚选定的核算组织，省得一条条选 */
 function propagateUnmatchSug(path, code) {
@@ -1676,7 +1684,7 @@ function applyBind(withMap, rowOnly) {
   if (!pendingBind) return;
   var p = pendingBind;
   var d = findDeptByValue(p.code);
-  if (!d) { closeBindDept(); toast("部门已变更，请重新选择"); return; }
+  if (!d) { closeBindDept(); toast("部门已变更，重新选"); return; }
 
   if (withMap) {
     var m = loadMap();
@@ -1749,7 +1757,7 @@ function confirmAddDept() {
     deptCntCache = null;
     try { renderDept(); } catch (e) {}
     var n = resugAll();
-    toast("已绑定部门映射：" + p + (n ? "（另有 " + n + " 条同部门单据已预选好）" : ""));
+    toast("已绑定：" + p + (n ? "，另有 " + n + " 条已预选" : ""));
   } else {
     toast("该路径已在部门映射里");
   }
@@ -1780,7 +1788,7 @@ async function applyAllSuggested() {
     return false;
   });
   renderAll();
-  toast(done ? "已按预选归入 " + done + " 条，可在明细清单核对" : "预选部门已失效，请重新选择");
+  toast(done ? "已归入 " + done + " 条" : "预选已失效，重新选择");
 }
 
 async function ignoreUnmatch(i) {
@@ -2059,8 +2067,8 @@ function renderTable(tab) {
       if (keyword && !matchRow(r.no, r.name, r.code, r.dept, typeText(r.type))) return;
       rows.push([
         r.no, r.name, r.code, r.dept, r.amt.toFixed(2), r.src || "花名册",
-        deptPickHtml("", i, r.code, true),
-        '<div class="cell-ops"><button class="op-btn" onclick="EXPRESS.voidValidRow(' + i + ')">移出</button></div>'
+        H(deptPickHtml("", i, r.code, true)),
+        H('<div class="cell-ops"><button class="op-btn" onclick="EXPRESS.voidValidRow(' + i + ')">移出</button></div>')
       ]);
     });
     tip.textContent = "说明：部门选择框可直接输入名称或编码检索，选好后立即重算汇总并写回本地配置；「移出」把该单据转到人工忽略清单。";
@@ -2071,13 +2079,12 @@ function renderTable(tab) {
       /* 原因就是人员类型本身时（外包 / 公共账号 / 未知工号段），和左边那一列重复，统一显示「/」 */
       var reasonTxt = String(r.reason || "");
       if (!reasonTxt || reasonTxt === typeText(r.type)) reasonTxt = "/";
-      var reasonHtml = esc(reasonTxt);
       rows.push([
-        r.no || '<span class="muted">—</span>', r.name, typeText(r.type), reasonHtml, r.amt.toFixed(2),
-        deptPickHtml("pick-unmatch", i, r.sug || "") +
-        (r.refDept ? '<div class="muted" style="font-size:var(--font-sm);line-height:var(--lh-tight);margin-top:var(--space-1);word-break:break-all;">' + esc(r.refDept) + "</div>" : ""),
-        '<div class="cell-ops"><button class="op-btn op-primary" onclick="EXPRESS.confirmUnmatch(' + i + ')">保存</button>' +
-        '<button class="op-btn" onclick="EXPRESS.ignoreUnmatch(' + i + ')">忽略</button></div>'
+        r.no || H('<span class="muted">—</span>'), r.name, typeText(r.type), reasonTxt, r.amt.toFixed(2),
+        H(deptPickHtml("pick-unmatch", i, r.sug || "") +
+        (r.refDept ? '<div class="muted" style="font-size:var(--font-sm);line-height:var(--lh-tight);margin-top:var(--space-1);word-break:break-all;">' + esc(r.refDept) + "</div>" : "")),
+        H('<div class="cell-ops"><button class="op-btn op-primary" onclick="EXPRESS.confirmUnmatch(' + i + ')">保存</button>' +
+        '<button class="op-btn" onclick="EXPRESS.ignoreUnmatch(' + i + ')">忽略</button></div>')
       ]);
     });
     tip.textContent = "说明：能按花名册路径找到核算部门的单据，下拉框已经帮你预选好，核实无误点「保存」即可；也可点右上角「按预选批量归入」一次全部归入。原因为「未找到部门」的，保存后会问要不要把这条路径补进部门映射。";
@@ -2098,10 +2105,10 @@ function renderTable(tab) {
       else ops += '<button class="op-btn" onclick="EXPRESS.restoreCollect(' + i + ')">恢复</button>';
       rows.push([
         r.name, Number(r.amt || 0).toFixed(2), r.pay || "到付",
-        r.code ? (r.code + " " + r.dept) : '<span class="muted">未选择</span>',
-        stateTxt,
-        deptPickHtml("pick-collect", i, r.code || r.sug || ""),
-        '<div class="cell-ops">' + ops + "</div>"
+        r.code ? (r.code + " " + r.dept) : H('<span class="muted">未选择</span>'),
+        H(stateTxt),
+        H(deptPickHtml("pick-collect", i, r.code || r.sug || "")),
+        H('<div class="cell-ops">' + ops + "</div>")
       ]);
     });
     tip.textContent = "说明：到付单不自动匹配，部门已按花名册路径预选好，核实后点「加入账单」才计入汇总；不需要的单子点「删除」即不计入。";
@@ -2154,7 +2161,7 @@ function renderTable(tab) {
       var td = document.createElement("td");
       var cc = RESULT_COL_CLASS[heads[ci]];
       if (cc) td.className = cc;
-      if (typeof v === "string" && v.indexOf("<") === 0) td.innerHTML = v;
+      if (v && typeof v === "object" && typeof v.__html === "string") td.innerHTML = v.__html;
       else td.textContent = v;
       tr.appendChild(td);
     });
@@ -2386,7 +2393,6 @@ function exportPlain() {
   }
 
   XLSX.writeFile(wb, "顺丰账单部门匹配结果.xlsx");
-  toast("已导出 Excel");
 }
 
 window.onload = function () {
@@ -2632,7 +2638,7 @@ function importDeptFile(input){
       var wb = XLSX.read(e.target.result, { type: "array" });
       picked = deptPickSheet(wb);
     } catch (err) {
-      toast("表格解析失败：" + err.message);
+      toast("表格解析失败：" + err.message, true);
       input.value = "";
       return;
     }
@@ -2740,7 +2746,7 @@ function importDeptFile(input){
     var savedLen = -1;
     try { savedLen = (JSON.parse(localStorage.getItem(ST_DEPT) || "[]") || []).length; } catch (err2) { savedLen = -1; }
     if (savedLen > -1 && savedLen !== list.length){
-      toast("写入本地存储失败：浏览器存储空间可能已满，请先导出备份再清理空间");
+      toast("存储空间不足，先导出备份", true);
       input.value = "";
       return;
     }
@@ -2751,7 +2757,7 @@ function importDeptFile(input){
     if (rep.skipped.length || rep.dupCodes.length || rep.added === 0){
       showDeptImportReport(rep);
     } else {
-      toast("导入完成：新增 " + rep.added + "，更新 " + rep.updated + "，跳过 " + rep.skipped.length);
+      toast("新增 " + rep.added + "，更新 " + rep.updated + "，跳过 " + rep.skipped.length);
     }
     input.value = "";
   };
@@ -2770,7 +2776,7 @@ function deptTemplate(){
   var wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "部门映射");
   XLSX.writeFile(wb, "核算组织映射表模板.xlsx");
-  toast("模板已下载：行政组织名称填花名册里的完整路径，核算组织名称填考核表里的上级名称");
+  toast("模板已下载");
 }
 
 /* ===== 导入：按设置里的工作表与表头行直接解析（不再弹窗） ===== */
@@ -2794,7 +2800,11 @@ function getLayout() {
   }
   return layoutCfg;
 }
-function saveLayoutCfg() { localStorage.setItem(ST_LAYOUT, JSON.stringify(getLayout())); mtCloudPush(ST_LAYOUT); }
+function saveLayoutCfg() {
+  if (!mtSafeSet(ST_LAYOUT, JSON.stringify(getLayout()))) return false;
+  mtCloudPush(ST_LAYOUT);
+  return true;
+}
 
 function gridOf(wb, sheetName) {
   if (!wb || !sheetName) return [];
@@ -2857,7 +2867,7 @@ function readWorkbook(file, kind) {
     var wb;
     if (kind === "bill") billBuf = e.target.result;
     try { wb = XLSX.read(e.target.result, { type: "array" }); }
-    catch (err) { toast("表格解析失败：" + err.message); return; }
+    catch (err) { toast("表格解析失败：" + err.message, true); return; }
     if (!wb.SheetNames || !wb.SheetNames.length) { toast("文件里没有工作表"); return; }
     wbStore[kind] = wb;
     fileStore[kind] = file.name;
@@ -2928,7 +2938,7 @@ function changeSheetCfg(kind, val) {
 }
 function changeHeadRowCfg(kind, val) {
   var n = parseInt(val, 10);
-  if (!n || n < 1) { toast("表头行号从 1 开始数，请填正整数"); renderLayoutCfg(); return; }
+  if (!n || n < 1) { toast("表头行号填 ≥1 的整数"); renderLayoutCfg(); return; }
   getLayout()[kind].headRow = n;
   saveLayoutCfg();
   if (wbStore[kind]) handleWorkbook(kind);

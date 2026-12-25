@@ -1,3 +1,5 @@
+/* 关于空 catch（v1.228 约定）：只放行「读旧值 / 清理缓存 / 兼容旧版」这类失败确实无所谓的地方；
+   保存、云端同步、文件解析这三条链路不允许静默，必须 console.error + 用户可见提示。 */
 /* ===== 站点路由（仅新增，不进台账逻辑） ===== */
 var VIEWS = {home:'view-home', tools:'view-tools', docs:'view-docs', log:'view-log'};
 var TITLES = {
@@ -339,20 +341,25 @@ function syncAllPreviewTime(){
 }
 
 function init() {
-    try { renderTable(); } catch (e) { console.error(e); }
-    const recLocal = localStorage.getItem(STORAGE_KEY);
-    if (recLocal) recordList = JSON.parse(recLocal) || [];
-    const cfgLocal = localStorage.getItem(CFG_STORAGE_KEY);
-    if (cfgLocal) cfg = JSON.parse(cfgLocal) || cfg;
+    try { renderTable(); } catch (e) { console.error("[archive] 首次渲染失败", e); }
+    /* v1.228：原来 JSON.parse 裸调，本地串一坏就整页初始化中断且没有任何提示。
+       现在走 mtReadJSON：坏数据隔离备份、空数据启动、并暂停该键上云。 */
+    const recs = mtReadJSON(STORAGE_KEY, [], "巡查台账数据");
+    recordList = Array.isArray(recs) ? recs : [];
+    const cfgLocal = mtReadJSON(CFG_STORAGE_KEY, null, "台账配置");
+    if (cfgLocal && typeof cfgLocal === "object") cfg = cfgLocal;
     renderTable();
 }
 function saveRecLocal() {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(recordList));
+    /* 本地没写进去就别推云端：否则云端和本地状态不一致，用户还以为存好了 */
+    if (!mtSafeSet(STORAGE_KEY, JSON.stringify(recordList))) return false;
     mtCloudPush(STORAGE_KEY);
+    return true;
 }
 function saveCfgLocal() {
-    localStorage.setItem(CFG_STORAGE_KEY, JSON.stringify(cfg));
+    if (!mtSafeSet(CFG_STORAGE_KEY, JSON.stringify(cfg))) return false;
     mtCloudPush(CFG_STORAGE_KEY);
+    return true;
 }
 
 function openCfgModal() {
@@ -551,7 +558,13 @@ function confirmPreviewAdd() {
     document.getElementById("inputText").value = "";
 }
 /* ===== v1.81 巡查记录：日期检索 + 分页 ===== */
-var PAGE_SIZE = 10;
+/* v1.228：桌面一页 20 条（表格工具，一屏放得下，翻页次数少），
+   手机仍 10 条，屏幕窄、多了要滚很久 */
+var PAGE_SIZE_MOBILE = 10, PAGE_SIZE_DESKTOP = 20;
+function pageSize(){
+    try{ return window.matchMedia("(max-width: 640px)").matches ? PAGE_SIZE_MOBILE : PAGE_SIZE_DESKTOP; }
+    catch(e){ return PAGE_SIZE_MOBILE; }
+}
 var pageIdx = 0;
 var lastFilteredCount = 0;
 
@@ -603,7 +616,7 @@ function onLedgerSearch() {
 }
 
 function gotoPage(n) {
-    var totalPages = Math.max(1, Math.ceil(lastFilteredCount / PAGE_SIZE));
+    var totalPages = Math.max(1, Math.ceil(lastFilteredCount / pageSize()));
     var target = Math.min(Math.max(0, n), totalPages - 1);
     if (target === pageIdx) return;
     pageIdx = target;
@@ -660,11 +673,11 @@ function renderTable() {
         );
     });
     lastFilteredCount = list.length;
-    const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+    const totalPages = Math.max(1, Math.ceil(list.length / pageSize()));
     if (pageIdx > totalPages - 1) pageIdx = totalPages - 1;
     if (pageIdx < 0) pageIdx = 0;
-    const start = pageIdx * PAGE_SIZE;
-    const pageList = list.slice(start, start + PAGE_SIZE);
+    const start = pageIdx * pageSize();
+    const pageList = list.slice(start, start + pageSize());
     pageList.forEach((r, i) => {
         const realIdx = recordList.indexOf(r);
         const tr = document.createElement("tr");
@@ -703,8 +716,8 @@ function renderPager(total, totalPages) {
         next.disabled = true;
         return;
     }
-    const from = pageIdx * PAGE_SIZE + 1;
-    const to = Math.min(total, (pageIdx + 1) * PAGE_SIZE);
+    const from = pageIdx * pageSize() + 1;
+    const to = Math.min(total, (pageIdx + 1) * pageSize());
     info.innerText = "共 " + total + " 条，当前 " + from + " - " + to;
     num.innerText = (pageIdx + 1) + " / " + totalPages;
     prev.disabled = pageIdx <= 0;
@@ -779,7 +792,6 @@ function saveEdit() {
     saveRecLocal();
     renderTable();
     closeEditMask();
-    mtToast("保存成功");
 }
 async function delRec(idx) {
     if (!(await mtConfirm({ title:"删除记录", text:"确认删除这条台账记录？", ok:"删除", danger:true }))) return;
@@ -876,7 +888,7 @@ function recKey(r) {
     }).join("\u0001");
 }
 function doImportAppend() {
-    if (!pendingImport.length) { closeModal("importMask"); mtToast("这个文件没有读到有效数据"); return; }
+    if (!pendingImport.length) { closeModal("importMask"); mtToast("文件里没有有效数据"); return; }
     const existed = {};
     recordList.forEach(function (r) { existed[recKey(r)] = 1; });
     let added = 0, dupOld = 0, dupFile = 0;
@@ -897,20 +909,18 @@ function doImportAppend() {
     renderTable();
     closeModal("importMask");
     pendingImport = [];
-    mtToast("已追加 " + added + " 条" +
-        (dupOld ? "，跳过已存在的重复记录 " + dupOld + " 条" : "") +
-        (dupFile ? "，跳过文件内重复 " + dupFile + " 条" : "") +
-        "，当前台账共 " + recordList.length + " 条");
+    const dupAll = dupOld + dupFile;
+    mtToast("已追加 " + added + " 条" + (dupAll ? "，跳过 " + dupAll + " 条重复" : ""));
 }
 function doImportReplace() {
-    if (!pendingImport.length) { closeModal("importMask"); mtToast("这个文件没有读到有效数据"); return; }
+    if (!pendingImport.length) { closeModal("importMask"); mtToast("文件里没有有效数据"); return; }
     const n = pendingImport.length;
     recordList = pendingImport.map(r => Object.assign({}, r));
     saveRecLocal();
     renderTable();
     closeModal("importMask");
     pendingImport = [];
-    mtToast("已覆盖导入 " + n + " 条，原有记录已替换");
+    mtToast("已覆盖导入 " + n + " 条");
 }
 
 function renderCfgPanel() {
@@ -1026,7 +1036,7 @@ function renderPlateInline(pidx) {
             </div>
             <div class="pl-actions">
                 <span class="pl-saved" id="${id('saved')}">已保存</span>
-                <button class="primary btn-mini" onclick="plateInlineSave(${pidx})">保存板块</button>
+                <button class="primary btn-mini" onclick="plateInlineSave(${pidx})">保存</button>
                 <button class="info btn-mini" onclick="collapsePlatePanel(${pidx})">收起</button>
             </div>
         </div>`;
@@ -1175,7 +1185,6 @@ document.getElementById("cfgImport").addEventListener("change", async function (
             cfg = newCfg;
             saveCfgLocal();
             renderCfgPanel();
-            mtToast("配置导入成功");
         }
     } catch (err) {
         mtToast("配置文件解析失败", true);
