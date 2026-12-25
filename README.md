@@ -1,8 +1,8 @@
-﻿# MINI TOOLKIT
+# MINI TOOLKIT
 
 **巡查台账、快递月结、考勤结算**，收进一个纯前端页面。零构建、零 CDN，可离线或在内网使用。
 
-![version](https://img.shields.io/badge/version-v1.208-black)
+![version](https://img.shields.io/badge/version-v1.228-black)
 ![build](https://img.shields.io/badge/build-none-brightgreen)
 ![runtime](https://img.shields.io/badge/runtime-browser--only-black)
 ![offline](https://img.shields.io/badge/offline-ready-black)
@@ -170,8 +170,9 @@
 ### 更新版本
 
 1. 修改 `index.html`，或 `css/app.css` / `js/*` 中对应的模块；同步把 `index.html` 里 `./css/...`、`./js/...`、`./vendor/...` 的 `?v=` 查询参数改成新版本号，避免浏览器继续用旧缓存。
-2. 需要留档时生成一份单文件快照 `数据库vX.XXX.html`：把当前样式与脚本内联回去，保留独立回滚能力。
-3. 提交并推送，GitHub Pages 或 Cloudflare Pages 会自动发布。
+2. 把 `index.html` 顶部注释 `<!-- MINI TOOLKIT vX.XXX -->` 和站内「更新日志」首条一起改成新版本号：注释记录当前快照版本，更新日志是唯一对外口径。
+3. 需要留档时生成一份单文件快照 `数据库vX.XXX.html`：把当前样式与脚本内联回去，保留独立回滚能力。
+4. 提交并推送，GitHub Pages 或 Cloudflare Pages 会自动发布。
 
 项目无构建产物，也没有依赖安装步骤。
 
@@ -191,17 +192,18 @@
 | 项目 | 约定 |
 | --- | --- |
 | 主色 | 黑 `#111`、白 `#fff`、灰阶、正红 `#FF0000`（仅用于标签、合计与危险操作） |
-| 圆角 | 统一 `8px`（`--radius-md`） |
+| 圆角 | 控件 `8px`（`--radius-md`：按钮、输入框、标签页、岗位与人名 chip、紧凑按钮）；浮层 `12px`（`--radius-lg`：弹窗、大卡片、轻提示）；标签与徽标 `4px`（`--radius-sm`）；药丸 `999px` 仅用于登录按钮与头像 |
 | 间距 | 4 / 8 / 16 / 24 四档（`--space-1` ~ `--space-5`） |
-| 字体 | 系统字体栈，正文 14px，辅助文字 12.5px |
-| 动效 | 统一 `--anim-fast` 与 `--ease-out`，只用于状态反馈，不做装饰性动画 |
+| 按钮高度 | 统一走 `css/app.css` 顶部 `:root` 的档位变量，改尺寸只改变量：`--btn-h-xs: 26px`（筛选标签、部门选择器 `.dp-btn`，用 `min-height` 保证文字换行时自然长高）、`--btn-h-sm: 28px`（表格 / 卡片行内小操作，`.btn-mini` 已固定为此档）、`--btn-h: 36px`（主操作：业务栏、弹窗按钮、chip）、`--btn-h-lg: 38px`（强调档：模块切换 Tab、登录提交、首页 CTA、日志展开）、`--btn-h-nav: 32px`（顶栏登录胶囊专属档）；横向内边距另配 `--btn-pad-x-xs: 8px / --btn-pad-x-sm: 10px / --btn-pad-x: 18px / --btn-pad-x-lg: 20px`（首页 CTA 的左右 24px 是唯一例外，不走变量）。开关独立为移动优先两档：`--switch-h-touch: 26px`（默认）与 `--switch-h: 22px`（≥768px 桌面）。移动端 ≤640px 只把 `--btn-h` 抬到 `40px`、`--btn-h-lg` 抬到 `44px`，筛选标签与开关不动；分页 `30px` 为翻页专属档，不并入按钮体系 |
+| 字体 | 系统字体栈，正文 14px，辅助文字 12.5px；所有 36px 档按钮（业务主操作栏、配置弹窗、子 Tab）统一 12.5px，输入框 14px |
+| 动效 | 统一 `--anim-fast` 与 `--ease-out`，用于状态反馈与首页入场（每次切到首页重播一次），不做常驻循环动画 |
 | 布局 | 桌面优先，≥768px 双栏 / 多列，窄屏折叠为单列 |
 
 ---
 
 ## 版本管理
 
-- 版本号写在页面底部与更新日志首条，站点内「更新日志」为唯一权威记录。
+- 版本号以站内「更新日志」首条为准——页面不单独展示版本号，`index.html` 顶部注释记录当前快照版本，供归档时比对。
 - 小步迭代：每次只做一类改动，改完即验证，再归档快照。
 - 破坏性操作（清空台账、清空映射、覆盖导入）均有二次确认。
 - 导出口径变化会同步更新站内使用说明，避免文档与实现脱节。
