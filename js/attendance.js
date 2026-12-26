@@ -2741,9 +2741,11 @@ function restList(){
       if (hasRec.has(k)) return;
       if (state[k] && state[k].deleted) return;
       if (guard){
-        /* 安管只列会占编制的休假：夜班当晚无卡、机动岗当天无记录；白班休息不铺 */
+        /* 安管三类角色都铺：夜班当晚无卡 = 缺岗，机动岗当天无记录 = 休假，白班当天无卡 = 休息。
+           以前白班被整段跳过，主力安管的休假明细里只剩夜班和机动岗的人 */
         if (role === "night") out.push({ staffId:st.id, name:st.name, date:d, shift:"晚班", why:"夜班休假 → 记 1 个缺岗" });
         else if (role === "flex") out.push({ staffId:st.id, name:st.name, date:d, shift:"机动岗", why:"机动岗休假" });
+        else out.push({ staffId:st.id, name:st.name, date:d, shift:"早班", why:"白班无卡（休息）" });
         return;
       }
       out.push({ staffId:st.id, name:st.name, date:d });
@@ -2752,10 +2754,11 @@ function restList(){
   /* 手动「添加记录」里标了休息的日子：台账里有行、不在上面补的行里，要单独补进休假明细 */
   records.forEach(r=>{
     if (!r.isLeave) return;
+    if (filterId && r.staffId !== filterId) return;   /* 筛选某个人时，别把别人的休息一起带出来 */
     const k = `${r.staffId}|${r.date}`;
     if (!state[k] || !state[k].manualRow) return;
     if (out.some(o=>`${o.staffId}|${o.date}` === k)) return;
-    out.push({ staffId:r.staffId, name:r.name, date:r.date });
+    out.push({ staffId:r.staffId, name:r.name, date:r.date, shift:r.shiftName || "", why:r.why || "手动标休息" });
   });
   return out.sort((a,b)=> a.date===b.date
     ? STAFF_LIST.findIndex(x=>x.id===a.staffId) - STAFF_LIST.findIndex(x=>x.id===b.staffId)
@@ -2767,7 +2770,7 @@ function renderLeave(){
   const isGuard = isGuardPost();
   if (!list.length){
     document.getElementById("leaveScrollHead").innerHTML = "";
-    box.innerHTML = `<div class="log-empty">${isGuard ? "本月没有夜班 / 机动岗休假记录" : "本月没有休假记录"}</div>`;
+    box.innerHTML = `<div class="log-empty">${isGuard ? "本月没有安管休假记录（夜班 / 机动岗 / 白班）" : "本月没有休假记录"}</div>`;
   } else {
     const groups = [];
     list.forEach(l=>{
