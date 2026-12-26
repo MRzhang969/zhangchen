@@ -1230,6 +1230,17 @@ function postLabel(){
 }
 
 
+/* 有效打卡（首末卡）：行内改过打卡时间就以改为准，和页面显示同一口径 */
+function effPunch(rec){
+  const st = recState(rec.key);
+  const rawFL = rawFirstLast(rec);
+  let first = rawFL.first ? hms(rawFL.first) : "";
+  let last  = rawFL.last  ? hms(rawFL.last)  : "";
+  if (st.punchFirst !== undefined) first = st.punchFirst ? hms(tsAt(rec.date, st.punchFirst)) : "";
+  if (st.punchLast  !== undefined) last  = st.punchLast  ? hms(tsAt(rec.date, st.punchLast))  : "";
+  return { first, last };
+}
+
 /* 组装导出行：[序号, 日期, 星期, 岗位, 姓名, 班次, 上班时间, 下班时间, 上班打卡, 下班打卡, 工时, 备注] */
 /* 休假（休息）行一并写入：上班/下班时间显示「-」，打卡列显示「休息」 */
 function buildLedgerRows(){
@@ -1245,8 +1256,7 @@ function buildLedgerRows(){
                   hours:"-", note, isLeave:true });
       return;
     }
-    const first = r.punches.length ? hms(parseTs(r.punches[0])) : "";
-    const last  = r.punches.length > 1 ? hms(parseTs(r.punches[r.punches.length-1])) : "";
+    const { first, last } = effPunch(r);
     rows.push({ staffId:r.staffId, date:r.date, week:weekdayCN(r.date),
                 post:(r.isPatrol ? "安管巡逻岗" : staffPostOf(r)), name:r.name, isPatrol:!!r.isPatrol,
                 shift:(r.shiftName || CONFIG.exShift),
@@ -2148,42 +2158,63 @@ function infer(rec){
   return r;
 }
 
+/* 只有一次打卡时分不清是上班卡还是下班卡：按离班次起止时间更近的一侧落位 */
+function singlePunchSide(rec, ts){
+  const t = hmsToSec(hms(ts));
+  const s = hmsToSec(hh6(rec.shiftStartTxt || CONFIG.exStart));
+  const e = hmsToSec(hh6(rec.shiftEndTxt   || CONFIG.exEnd));
+  const dist = (a,b)=>{ const d = Math.abs(a-b) % 86400; return Math.min(d, 86400-d); };
+  return dist(t,s) <= dist(t,e) ? "first" : "last";
+}
+
+/* 原始卡的首末卡；单卡只落一侧，不复制成上下班两条 */
+function rawFirstLast(rec){
+  const t = rec.punches.map(parseTs).sort((a,b)=>a-b);
+  if (!t.length) return { first:null, last:null };
+  if (t.length === 1){
+    const ts = t[0];
+    return singlePunchSide(rec, ts) === "first" ? { first:ts, last:null } : { first:null, last:ts };
+  }
+  return { first:t[0], last:t[t.length-1] };
+}
+
 function inferRaw(rec){
   const punches = rec.punches;
   const st = recState(rec.key);
   /* v1.190：手动添加 / 手工改过班次的行，也按该班次判迟到早退（秒级也算，和自动台账同一口径），
      只填一侧打卡记缺卡异常；休息行不参与判定 */
   if (st.manualRow && !rec.isLeave){
-    const pf = st.punchFirst ? tsAt(rec.date, st.punchFirst) : null;
-    const pl = st.punchLast  ? tsAt(rec.date, st.punchLast)  : null;
-    let first = pf || pl, last = pl || pf;
-    let sS = hmsToSec(hh6(rec.shiftStartTxt || CONFIG.exStart));
-    let eS = hmsToSec(hh6(rec.shiftEndTxt || CONFIG.exEnd));
-    if (eS <= sS) eS += 86400;
-    let fS = first ? hmsToSec(hms(first)) : 0;
-    let lS = last ? hmsToSec(hms(last)) : 0;
-    if (eS > sS){
-      if (lS + 12*3600 < sS) lS += 86400;
-      if (fS + 12*3600 < sS && fS < 12*3600) fS += 86400;
-    } else {
-      if (lS < 12*3600) lS += 86400;
-      if (fS + 12*3600 < sS && fS < 12*3600) fS += 86400;
-    }
-    if (!pf || !pl) return { status:"abnormal", first, last, spanMin:0, autoOt:null };
+    /* 有效打卡：改过的一侧以改为准，没改过的一侧仍按原始卡，别把另一侧抹掉 */
+    const rawFL = rawFirstLast(rec);
+    const pf = st.punchFirst !== undefined ? (st.punchFirst ? tsAt(rec.date, st.punchFirst) : null) : rawFL.first;
+    const pl = st.punchLast  !== undefined ? (st.punchLast  ? tsAt(rec.date, st.punchLast)  : null) : rawFL.last;
+    /* 只填一侧 = 缺卡：另一侧留空，不把这侧镜像过去（否则改上班，下班跟着变成同一时间） */
+    if (!pf || !pl) return { status:"abnormal", first:pf, last:pl, spanMin:0, autoOt:null };
+    const first = pf, last = pl;
+    /* 按班次长度对齐，跨天夜班同样成立：上班卡落在班次开始前后 12 小时内，下班卡不早于上班卡 */
+    const sS = hmsToSec(hh6(rec.shiftStartTxt || CONFIG.exStart));
+    const eSraw = hmsToSec(hh6(rec.shiftEndTxt || CONFIG.exEnd));
+    const len = ((eSraw - sS) + 86400) % 86400;
+    let fS = hmsToSec(hms(first));
+    let lS = hmsToSec(hms(last));
+    const endAbs = sS + len;                    /* 下班基准，>86400 表示班次跨天 */
+    if (fS < sS - 12*3600) fS += 86400;         /* 夜班凌晨刷的上班卡 */
+    if (lS < fS && endAbs >= 86400) lS += 86400;/* 跨天班次的下班卡（0x:xx 归次日） */
+    if (lS === fS) return { status:"abnormal", first, last, spanMin:0, autoOt:null };  /* 上下班同一时间 = 缺卡 */
     const spanMin = Math.max(0, Math.round((lS - fS) / 60));
-    const late  = fS > sS;      /* 与自动台账一致：秒级也算迟到 */
-    const early = lS < eS;
+    const late  = fS > sS;                      /* 与自动台账一致：秒级也算迟到 */
+    const early = lS < sS + len;
     return { status:(late || early) ? "abnormal" : "normal", first, last, spanMin, autoOt:null };
   }
   /* 双人点位：状态由构建器直接给定，不按打卡窗口跨度反推；首末卡仍用于页面展示 */
   if (rec.simpleVariant){
     let first = null, last = null;
     if (rec.punches.length){
-      const t = rec.punches.map(parseTs).sort((a,b)=>a-b);
-      first = t[0]; last = t[t.length-1];
+      const rawFL = rawFirstLast(rec);
+      first = rawFL.first; last = rawFL.last;   /* 单卡只落一侧 */
     }
-    if (st.punchFirst) first = tsAt(rec.date, st.punchFirst);
-    if (st.punchLast)  last  = tsAt(rec.date, st.punchLast);
+    if (st.punchFirst !== undefined) first = st.punchFirst ? tsAt(rec.date, st.punchFirst) : null;
+    if (st.punchLast  !== undefined) last  = st.punchLast  ? tsAt(rec.date, st.punchLast)  : null;
     const spanMin = (first && last) ? Math.round((last-first)/60000) : 0;
     return { status: rec.forceStatus || "normal", first, last, spanMin, autoOt:null };
   }
@@ -2192,16 +2223,17 @@ function inferRaw(rec){
   }
   let first, last;
   if (punches.length){
-    const times = punches.map(parseTs).sort((a,b)=>a-b);
-    first = times[0]; last = times[times.length-1];
+    /* 单卡只落一侧（上班或下班），不复制成上下班两条 */
+    const rawFL = rawFirstLast(rec);
+    first = rawFL.first; last = rawFL.last;
   } else {
     first = null; last = null;
   }
-  /* 行内手工改过的打卡时间优先 */
-  if (st.punchFirst) first = tsAt(rec.date, st.punchFirst);
-  if (st.punchLast)  last  = tsAt(rec.date, st.punchLast);
-  if (!first || !last){ first = first || last; last = last || first; }
-  const spanMin = Math.round((last-first)/60000);
+  /* 行内手工改过的打卡时间优先；明确清空（null）也要生效，不能掉回原始卡 */
+  if (st.punchFirst !== undefined) first = st.punchFirst ? tsAt(rec.date, st.punchFirst) : null;
+  if (st.punchLast  !== undefined) last  = st.punchLast  ? tsAt(rec.date, st.punchLast)  : null;
+  /* 一侧缺卡就留空，不镜像成同一时间；缺一侧即缺卡异常 */
+  const spanMin = (first && last) ? Math.max(0, Math.round((last-first)/60000)) : 0;
   const reach = spanMin >= CONFIG.minSpanHours*60;
   /* 晚于上班基准 = 迟到；早于下班基准 = 早退；两种都归「异常」 */
   const sTxt = hmsToSec(hh6(rec.shiftStartTxt || CONFIG.exStart));
@@ -2209,8 +2241,8 @@ function inferRaw(rec){
   const startGate = sTxt;
   const endGate   = eTxt;
   const holiday = isHoliday(rec.date);
-  const late  = !holiday && hmsToSec(hms(first)) > startGate;
-  const early = !holiday && hmsToSec(hms(last))  < endGate;
+  const late  = !holiday && !!first && hmsToSec(hms(first)) > startGate;
+  const early = !holiday && !!last  && hmsToSec(hms(last))  < endGate;
   const status = (reach && !late && !early) ? "normal" : "abnormal";
 
   let autoOt = null;
@@ -2226,7 +2258,18 @@ function recState(key){
   if (!state[key]) state[key] = { overrideStatus:null, manualOt:[], autoOtEdited:null, autoVoided:false };
   return state[key];
 }
-function finalStatus(rec){ return recState(rec.key).overrideStatus || rec.forceStatus || infer(rec).status; }
+/* 行内改过打卡时间的行，状态按改后的时间重判，不再沿用建行时固化下来的异常
+   （安管台账的异常是建行时按原始卡写死在一行上的，不改这条，手改成正常时间也消不掉） */
+function manualPunchEdited(rec){
+  const st = recState(rec.key);
+  return !!st.manualRow && (st.punchFirst != null || st.punchLast != null);
+}
+function finalStatus(rec){
+  const st = recState(rec.key);
+  if (st.overrideStatus) return st.overrideStatus;
+  if (rec.forceStatus && !manualPunchEdited(rec)) return rec.forceStatus;
+  return infer(rec).status;
+}
 
 /* ================= 加班汇总 ================= */
 function collectOvertime(){
