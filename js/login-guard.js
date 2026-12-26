@@ -36,6 +36,8 @@ function mtLocalSweep(){
     });
     Object.keys(localStorage).forEach(function(k){
       if (k.indexOf("sb-") === 0){ try{ localStorage.removeItem(k); }catch(e){} }
+      /* 昵称缓存按账号存，退出时一并抹掉，别把上一个人的名字留给下一个人 */
+      if (k.indexOf("mt_nick_") === 0){ try{ localStorage.removeItem(k); }catch(e){} }
     });
   }catch(e){}
 }

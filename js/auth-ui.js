@@ -213,13 +213,23 @@
   window.mtFullSignOut = fullSignOut;
 
   /* ---------- 头像 ---------- */
+  /* 昵称还没拿到时留空，不再先用「管」占位再跳成名字（登录后会闪一下） */
   function initial(name){
     var a = Array.from(String(name || "").trim());
-    return a.length ? a[0] : "?";
+    return a.length ? a[0] : "";
   }
   function paintAvatar(){
-    avatar.textContent = initial(mtNickname);
-    avatar.title = mtUid ? mtNickname : "点击登录";
+    var ch = initial(mtNickname);
+    avatar.textContent = ch;
+    avatar.title = mtUid ? (mtNickname || "加载中") : "点击登录";
+  }
+  /* 昵称本机缓存：同一账号再次登录时首帧就是正确的字，资料回来只是校对 */
+  var MT_NICK_PREFIX = "mt_nick_";
+  function nickCacheGet(uid){
+    try{ return String(localStorage.getItem(MT_NICK_PREFIX + uid) || ""); }catch(e){ return ""; }
+  }
+  function nickCacheSet(uid, nick){
+    try{ if (uid && nick) localStorage.setItem(MT_NICK_PREFIX + uid, nick); }catch(e){}
   }
 
   /* ---------- 登录 ---------- */
@@ -362,6 +372,7 @@
       btn.disabled = false;
       if (res.error){ toast("昵称保存失败：" + res.error.message, true); return; }
       mtNickname = v;
+      nickCacheSet(mtUid, v);
       paintAvatar();
       toast("昵称已保存");
       closeMask(maskProfile);
@@ -477,12 +488,14 @@
     if (!mtUid || !mtClient) return;
     mtClient.from("profiles").select("nickname").eq("id", mtUid).then(function(res){
       if (res.error || !res.data || !res.data.length){
-        /* 没有资料行就补一条 */
+        /* 没有资料行就补一条；头像别停在空态，先用邮箱前缀顶上 */
         mtClient.from("profiles").insert({ id: mtUid, nickname: "" }).then(function(){});
+        if (!mtNickname){ mtNickname = defaultNick(); paintAvatar(); }
         return;
       }
       var nick = String(res.data[0].nickname || "").trim();
       mtNickname = nick || defaultNick();
+      nickCacheSet(mtUid, nick);
       paintAvatar();
     });
   }
@@ -491,7 +504,7 @@
     mtUid = null; mtEmail = ""; mtReady = false;
     $("mtLoginTrigger").style.display = "";
     $("mtAvatarWrap").style.display = "none";
-    if (avatar){ avatar.textContent = "管"; avatar.title = "点击登录"; }
+    if (avatar){ avatar.textContent = ""; avatar.title = "点击登录"; }
     dd.classList.remove("open");
     setDdState();
     try { mtApplyAttPerm(); } catch(e){}
@@ -499,12 +512,13 @@
     try { if (window.AC && typeof AC.renderPostBar === "function") AC.renderPostBar(); } catch(e){}
   }
 
-  var mtNickname = "管";
+  /* 不再用「管」当占位——它会在登录后先闪一下再变成真名 */
+  var mtNickname = "";
   var mtEmail = "";
 
   function defaultNick(){
     var p = String(mtEmail || "").split("@")[0];
-    return p ? p.slice(0, 6) : "管";
+    return p ? p.slice(0, 6) : "";
   }
 
   function onAuth(session){
@@ -515,6 +529,8 @@
     mtUid = session.user.id;
     try { if (window.AC && typeof AC.renderPostBar === "function") AC.renderPostBar(); } catch(e){}
     mtEmail = session.user.email || "";
+    /* 先上本机缓存的昵称：同一账号再登录首帧就是正确的字，资料回来只做校对 */
+    if (!same || !mtNickname) mtNickname = nickCacheGet(mtUid);
     $("mtLoginTrigger").style.display = "none";
     $("mtAvatarWrap").style.display = "block";
     paintAvatar();
